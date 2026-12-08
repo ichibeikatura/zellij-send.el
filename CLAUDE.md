@@ -125,7 +125,8 @@ alt-screen の TUI にはスクロールバックが無く（`dump-screen --full
   コマンドを nil でも代入し、subscribe を張る前に確定させる（先読みが `/` を打つため）
 - **ペインは TITLE ではなく `list-panes --all` の COMMAND 列で選ぶ**（TITLE は当てにならない）
 - **本文は `write-chars` ではなく `paste` で送る。** `write-chars` は LF を素通しし、
-  シェルでは行ごとに実行される。Enter は別に `write 13`
+  シェルでは行ごとに実行される。Enter は別に `write 13` を `zellij-send-enter-delay` おいて送る
+  （直後だと Claude Code が捨てることがある。`zellij-send--send` の前のコメント）
 - **送信後の後処理（クリア・返信バッファを閉じる）は成功コールバックの中で、送信開始時の
   `buffer-chars-modified-tick` と比べてから行う。** 失敗・途中編集で下書きを失わない
 - **黒板は編集中（`buffer-modified-p`）・クリア後（`zellij-send--user-cleared`）は書き換えない。**

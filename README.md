@@ -624,6 +624,7 @@ An interrupt with Esc fires no Stop hook, so once the screen has been still for 
 
 **Long text shows as `[Pasted text #1 +N lines]` in the pane**
 - Expected. Text is sent as a bracketed paste and Claude Code folds large pastes in its input box. The full text is still submitted.
+- If the text stays in the input box and later sends pile up behind it (`[Pasted text #1 +3 lines][Pasted text #2 +4 lines]`), Enter arrived too early and was dropped. When the pasted text has a line that is just an image file name (such as `unnamed (1).png`), Claude Code drops an Enter that comes right after the paste. zellij-send waits `zellij-send-enter-delay` seconds (default 0.3) between the paste and Enter; raise it if this still happens.
 
 ## How It Works
 

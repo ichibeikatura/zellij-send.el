@@ -621,6 +621,7 @@ Esc で中断したときは Stop フックが来ないので、画面が `zelli
 
 **ペインに `[Pasted text #1 +N lines]` と出る**
 - 正常です。長文は貼り付け（bracketed paste）で送るので、Claude Code が入力欄で畳んで表示します。本文は全部送られています。
+- 送信されずに入力欄に残り、次の送信が後ろに溜まる（`[Pasted text #1 +3 lines][Pasted text #2 +4 lines]`）ときは、Enter が早すぎて捨てられています。Claude Code は、行がまるごと画像のファイル名（`unnamed (1).png` など）の文を貼られると、直後の Enter を捨てます。zellij-send は貼り付けから `zellij-send-enter-delay` 秒（既定 0.3）おいて Enter を送ります。それでも残るなら値を大きくしてください。
 
 ## 仕組み
 

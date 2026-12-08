@@ -1679,6 +1679,37 @@ ASCII と日本語は拾わない（全部測ると初回に 0.64 秒固まっ�
     (should (equal (cdr table) '(("terminal_1" "terminal" "claude")))))
   (should (equal (zellij-send--pane-table "") '(nil))))
 
+(ert-deftest zellij-send-test-send-waits-before-enter ()
+  "貼り付けの後 `zellij-send-enter-delay' 秒おいて、同じペインに Enter を送る。
+貼り付けに失敗したら Enter を送らない。"
+  (dolist (paste-exit '(0 1))
+    (let ((calls nil) (timers nil) (result 'unset)
+          (zellij-send-enter-delay 0.3))
+      (cl-letf (((symbol-function 'zellij-send--zellij-async)
+                 (lambda (args cb)
+                   (push args calls)
+                   (funcall cb (if (member "paste" args) paste-exit 0))))
+                ((symbol-function 'run-at-time)
+                 (lambda (time _repeat fn &rest fargs)
+                   (push (cons time (lambda () (apply fn fargs))) timers))))
+        (with-temp-buffer
+          (setq-local zellij-send--pane-id "terminal_1")
+          (zellij-send--send "proj00" "本文\nunnamed (1).png"
+                             (lambda (ok) (setq result ok))))
+        ;; Enter は貼り付けの直後には送らない
+        (should (equal (length calls) 1))
+        (should (member "paste" (car calls)))
+        (if (/= paste-exit 0)
+            (progn (should-not timers) (should (eq result nil)))
+          (should (equal (mapcar #'car timers) '(0.3)))
+          (should (eq result 'unset))
+          ;; タイマーは別のバッファで動いても、決めておいたペインへ送る
+          (with-temp-buffer (funcall (cdr (car timers))))
+          (should (equal (car calls)
+                         '("--session" "proj00" "action" "write"
+                           "--pane-id" "terminal_1" "--" "13")))
+          (should (eq result t)))))))
+
 ;;; 画面を読む対象（黒板の中身ではなく受け取った画面）
 
 (defmacro zellij-send-test--with-draft-board (screen &rest body)

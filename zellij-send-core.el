@@ -236,6 +236,14 @@ zellij サーバ・ペインに継承され、ペイン内のシェルでも TER
   :type 'string
   :group 'zellij-send)
 
+(defcustom zellij-send-enter-delay 0.3
+  "本文を `paste' してから Enter を送るまでの待ち時間（秒）。
+Claude Code は、行がまるごと画像のファイル名（`unnamed (1).png' など）の
+文を貼り付けられると、直後に届いた Enter を捨てる。実測の境目は 75〜125ms
+（`zellij-send--send' の前のコメント）なので、余裕を持たせて 0.3 秒にしている。"
+  :type 'number
+  :group 'zellij-send)
+
 (defcustom zellij-send-session-size '(320 . 80)
   "新規セッションの大きさ (COLUMNS . LINES)。nil なら Emacs の pty の既定の大きさ。
 
@@ -608,12 +616,29 @@ pane-id 不明なら nil（focused pane への送信になる）。"
   (when zellij-send--pane-id
     (list "--pane-id" zellij-send--pane-id)))
 
+;; 2026-12-08、Claude Code v2.1.339（haiku）+ zellij 0.46.1 の使い捨てサーバで実測。
+;; `paste' の zellij が返ってからすぐ `write 13' を起動すると、ペインには
+;; 貼り付けの終わり（ESC [201~）の 17〜27ms 後に CR が届く。普通の文はこれで
+;; 確定する（間隔 0 で 15 回すべて確定。5〜40 行・900 字超を含む。作業中に
+;; 送った 1 回も待ち行列に入った）。ところが、行がまるごと画像のファイル名の文
+;; （`unnamed (1).png' / `unnamed.png'。カレントに有っても無くても）は、CR が
+;; 捨てられて入力欄に `[Pasted text #N +M lines]' が残る。次の送信はその後ろに
+;; 貼られ、`[Pasted text #1 +3 lines][Pasted text #2 +4 lines]' のように溜まる。
+;;   CR までの間隔  18〜23ms ×6・72〜75ms ×3 → 全部残る
+;;                  122〜127ms ×5・225〜323ms ×4・1〜3 秒 ×2 → 全部確定
+;; 文中に名前があるだけ・存在する画像の絶対パス・`.txt' の行は間隔 0 で確定した。
+;; 捨てられた CR は後から効かない（3 秒待っても残る）。確定しなかったら Enter を
+;; 送り直す、という直し方は取らない——選択肢の画面が出ていると Enter が選択の
+;; 確定になる。待ちは `zellij-send-enter-delay'。
+;; 1 回送って終わる処理なので op（`zellij-send--op-begin'）にはせず、素の
+;; タイマーで待つ（止める対象が無い）。ペインは待つ前に決めておく。
 (defun zellij-send--send (session text &optional callback)
   "SESSION に TEXT を送り、続けて Enter キー（0x0D）を非同期送信する。
 カレントバッファに `zellij-send--pane-id' があればそのペインへ、
 なければ focused pane へ送る（後者は attach クライアントが必要）。
 完了したら CALLBACK に成功なら t、失敗なら nil を渡して呼ぶ（省略可）。
-失敗時はメッセージも表示する。
+失敗時はメッセージも表示する。Enter は貼り付けから
+`zellij-send-enter-delay' 秒おいて送る（理由は前のコメント）。
 
 本文は `write-chars' ではなく `paste'（bracketed paste）で送る。
 `write-chars' は改行を LF のまま渡すため、LF で入力を確定する受け手
@@ -629,15 +654,18 @@ pane-id 不明なら nil（focused pane への送信になる）。"
            (progn
              (message "zellij テキスト送信失敗 (exit: %d)" exit1)
              (when callback (funcall callback nil)))
-         (zellij-send--zellij-async
-          (append (list "--session" session "action" "write")
-                  pane-args (list "--" "13"))
-          (lambda (exit2)
-            (if (not (zerop exit2))
-                (progn
-                  (message "zellij Enter 送信失敗 (exit: %d)" exit2)
-                  (when callback (funcall callback nil)))
-              (when callback (funcall callback t))))))))))
+         (run-at-time
+          zellij-send-enter-delay nil
+          (lambda ()
+            (zellij-send--zellij-async
+             (append (list "--session" session "action" "write")
+                     pane-args (list "--" "13"))
+             (lambda (exit2)
+               (if (not (zerop exit2))
+                   (progn
+                     (message "zellij Enter 送信失敗 (exit: %d)" exit2)
+                     (when callback (funcall callback nil)))
+                 (when callback (funcall callback t))))))))))))
 
 (defun zellij-send--send-keys (session bytes &optional callback)
   "SESSION の対象ペインに BYTES（数値のリスト）をキー入力として送る。
