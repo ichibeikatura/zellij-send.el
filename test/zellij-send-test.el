@@ -2630,15 +2630,25 @@ C-u で捨てたものは戻らない。"
   (zellij-send-test--with-draft-board "⏺ 本文\n❯ "
     (cl-letf (((symbol-function 'zellij-send--zellij-async) #'ignore))
       (setq zellij-send--log-state 'unused)
-      ;; 選択肢の画面への数字・Enter は作業の依頼ではない
-      (setq-local zellij-send--last-content "❯ 1. Yes, I trust this folder\n  2. No")
+      ;; 選択肢の画面への数字は作業の依頼ではない
+      (setq-local zellij-send--last-content "❯ 1. Yes\n  2. No")
       (zellij-send--send "test00" "1")
-      (zellij-send--keys-send '(13))
       (should (eq zellij-send--log-state 'unused))
-      ;; 矢印や文字だけでは何も確定しない
+      ;; 番号の無い信頼確認を矢印・空白・数字・Enter で通しても数えない
+      (setq-local zellij-send--last-content "❯ No, exit\n  Yes, I trust this folder")
+      (dolist (bytes '((27 91 66) (32) (49) (127) (13)))
+        (zellij-send--keys-send bytes)
+        (should (eq zellij-send--log-state 'unused)))
+      ;; 文字を打ったら数える（日本語も）
       (setq-local zellij-send--last-content "⏺ 本文\n❯ ")
-      (zellij-send--keys-send '(27 91 65))
-      (should (eq zellij-send--log-state 'unused))
+      (dolist (bytes (list '(97) (string-to-list (encode-coding-string "直" 'utf-8))))
+        (setq zellij-send--log-state 'unused)
+        (zellij-send--keys-send bytes)
+        (should (eq zellij-send--log-state 'sent)))
+      ;; ログを書かせた後は Enter で数える
+      (setq zellij-send--log-state (list :path "/x" :stamp nil :prompt nil))
+      (zellij-send--keys-send '(97))
+      (should (consp zellij-send--log-state))
       (zellij-send--keys-send '(13))
       (should (eq zellij-send--log-state 'sent))
       ;; 選択肢の無い画面への数字と、普通の文は送信

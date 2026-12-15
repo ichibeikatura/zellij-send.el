@@ -631,6 +631,20 @@ CHOICE が non-nil なら選択肢への答えかもしれない入力で、選�
                (zellij-send--detect-prompt (or (zellij-send--last-screen) "")))
     (setq zellij-send--log-state 'sent)))
 
+(defun zellij-send--log-note-keys (bytes)
+  "キー透過モードで BYTES を送ったことを `zellij-send--log-state' に反映する。
+普通は Enter で何か確定したとみなす。一度も送っていないうちは、文字を
+打ったときだけ数える。作った直後の信頼確認は番号の無い画面で
+（`❯ No, exit'。test/fixtures/claude-trust.txt）選択肢と見分けられず、
+矢印と Enter で通しただけで「送った」ことになっていたため。数字と空白も
+選択肢への答えなので数えない。"
+  (if (eq zellij-send--log-state 'unused)
+      (let ((c (car bytes)))
+        (when (and (> c ?\s) (/= c 127) (not (<= ?0 c ?9)))
+          (zellij-send--log-note-sent nil)))
+    (when (equal bytes '(13))
+      (zellij-send--log-note-sent nil))))
+
 (defun zellij-send--log-note-hook (event)
   "カレントの黒板に届いたフックの EVENT を `zellij-send--log-state' に反映する。"
   (let ((requested (consp zellij-send--log-state)))
@@ -1354,11 +1368,7 @@ CALLBACK には成功 t / 失敗 nil を渡す。"
 (defun zellij-send--keys-send (bytes)
   "BYTES をペインへ送る。キー透過モード用の薄いラッパ。"
   (zellij-send--assert-session)
-  ;; Enter で何か確定したとみなす。一度も送っていないうちの選択肢の画面
-  ;; （ディレクトリの信頼確認など）だけは除く。2 回目以降は、過去の発言
-  ;; `❯ 1. …' が画面に残っていて選択肢と見分けられないので除かない
-  (when (equal bytes '(13))
-    (zellij-send--log-note-sent (eq zellij-send--log-state 'unused)))
+  (zellij-send--log-note-keys bytes)
   (zellij-send--send-keys
    zellij-send--session bytes
    (lambda (exit)
