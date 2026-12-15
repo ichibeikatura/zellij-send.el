@@ -2284,7 +2284,7 @@ OP が期限（`zellij-send--op-lifetimes' の 1 時間）まで残り、その�
             (other
              (zellij-send--op-later op zellij-send-askq-settle-delay
                                     #'zellij-send--askq-fill-other op other text))
-            (t (zellij-send--askq-submit-multi op nil)))))))))
+            (t (zellij-send--askq-submit-multi op nil (plist-get q :lone))))))))))
 
 (defun zellij-send--askq-fill-other (op other text)
   "複数選択の自由入力 OTHER に TEXT を書き込んでから確認画面へ進む。
@@ -2302,25 +2302,43 @@ OP が期限（`zellij-send--op-lifetimes' の 1 時間）まで残り、その�
         (zellij-send--op-callback
          op (lambda (exit)
               (if (zerop exit)
-                  (zellij-send--askq-submit-multi op t)
+                  (zellij-send--askq-submit-multi op t nil)
                 (message "自由入力の送信に失敗しました (exit: %d)" exit)
                 (zellij-send--askq-finish op)))))))))
 
-(defun zellij-send--askq-submit-multi (op from-text)
+(defun zellij-send--askq-submit-multi (op from-text lone)
   "複数選択の質問を確定して次のタブ（確認画面）へ進む。
 
 FROM-TEXT が non-nil なら、カーソルは自由入力の欄にある。
 **その状態では ←/→ はタブ移動ではなく入力欄内のカーソル移動になる**
 （実機で踏んだ。→ を送っても質問画面から出られず、次の周回で数字キーが
 入力欄に打ち込まれて `自由入力テスト4444…' になった）。
-入力欄の直下は必ず `Submit' 行なので、↓ と Enter で確定する。
-それ以外は → でタブを進める（どちらも実測で確認済み）。"
+入力欄の直下は必ず `Submit'（`Next'）の行なので、↓ と Enter で確定する。
+それ以外は → でタブを進める（どちらも実測で確認済み）。LONE が non-nil
+（質問が 1 つだけの v2.1.347 の画面）なら、→ は Submit の行に移るだけなので、
+移ったのを画面で確かめてから Enter を送る。"
   (zellij-send--op-later
    op zellij-send-askq-settle-delay
    (lambda ()
      (zellij-send--askq-send-keys
       op (if from-text '((27 91 66) (13)) '((27 91 67)))
-      (lambda (ok) (zellij-send--askq-after op ok))))))
+      (lambda (ok)
+        (if (and ok lone (not from-text))
+            (zellij-send--op-later op zellij-send-askq-settle-delay
+                                   #'zellij-send--askq-press-submit op)
+          (zellij-send--askq-after op ok)))))))
+
+(defun zellij-send--askq-press-submit (op)
+  "OP の画面で確定の行にカーソルがあれば、Enter で確定する。
+確かめずに Enter を送ると、カーソルのある選択肢のチェックを切り替えうる。"
+  (zellij-send--askq-screen
+   op
+   (lambda (screen)
+     (if (plist-get (zellij-send--askq-parse screen) :on-submit)
+         (zellij-send--askq-send-keys
+          op '((13)) (lambda (ok) (zellij-send--askq-after op ok)))
+       (zellij-send--askq-finish op)
+       (message "Submit の行に移れませんでした。ペインを直接確認してください")))))
 
 (defun zellij-send--askq-answer-review (op q)
   "確認画面 Q で送信するかを尋ねる。"

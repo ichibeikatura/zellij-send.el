@@ -251,7 +251,7 @@ Claude Code の transcript（`~/.claude/projects/<slug>/` 以下の JSONL）を�
 
 ### 質問への回答（AskUserQuestion / `C-c C-q`）
 
-Claude Code が枠付きの質問（`❯ 1.` の選択肢・上部のタブ・最後の *Review your answers* 画面）を出したとき、ペインから質問を読み、ミニバッファで尋ね、対応するキーをペインに送ります。
+Claude Code が枠付きの質問（`❯ 1.` の選択肢・上部のタブ・最後の送信確認の画面）を出したとき、ペインから質問を読み、ミニバッファで尋ね、対応するキーをペインに送ります。
 
 - **単一選択** — 補完で選ぶと 1 打で確定し、次の質問へ自動で進みます
 - **複数選択** — `completing-read-multiple`（カンマ区切り）で選びます

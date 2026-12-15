@@ -250,7 +250,7 @@ Numbered choices (claude's `❯ 1.`, codex's `› 1.`, agy's `> 1.`) are highlig
 
 ### Answering questions (AskUserQuestion / `C-c C-q`)
 
-When Claude Code asks a question — the boxed UI with `❯ 1.` options, tabs across the top and a final *Review your answers* screen — zellij-send reads it from the pane, asks you in the minibuffer and presses the matching keys:
+When Claude Code asks a question — the boxed UI with `❯ 1.` options, tabs across the top and a final screen to submit the answers — zellij-send reads it from the pane, asks you in the minibuffer and presses the matching keys:
 
 - **Single choice** — one keypress answers it; Claude Code moves on by itself.
 - **Multiple choice** — pick several with `completing-read-multiple` (comma separated).

@@ -924,14 +924,43 @@ test/fixtures/slash-picker-model.txt）:
 ;; カーソル・複数選択・最終確認の 4 画面とも、上の 2026-07-29 の形のままだった
 ;; （test/fixtures/askq-*.txt）。複数選択のヒント行から `ctrl+g to edit in Vim'
 ;; の項が消えていたが、`zellij-send-askq-hint-regexp' は両端しか見ないので影響しない。
+;;
+;; 2026-12-15 実測（Claude Code v2.1.347 / zellij 0.46.1。test/fixtures/askq347-*.txt）:
+;; **画面の形が変わり、上の形のどれとも合わなくなった**:
+;;
+;;   ──────────────────────────── ← 罫線の直下に見出し
+;;     Ask  好きな色 ✔   好きな果物   Submit   ← 質問が 1 つなら `Ask · 好きな色'
+;;
+;;     好きな果物はどれですか？（複数選択可）  ← 折り返すと各行の頭に `│ ' が付く
+;;
+;;     ❯ 1. [ ] りんご
+;;              シャキッとした食感…
+;;       4. [ ] Type something else
+;;          Next                               ← 最後の質問・1 つだけなら Submit
+;;
+;;     ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel
+;;
+;; - ヒント行は場面で変わり（自由入力中は `enter to submit · ctrl+x ctrl+e …'）、
+;;   幅が足りないと頭から項が落ちる。いつも残るのは末尾の `esc to cancel' だけ。
+;;   **`/model' の選択画面も同じヒント行**なので、見出しと両方が揃ったときだけ
+;;   質問と読む（`zellij-send--askq-ask-region'）
+;; - `Chat about this' は無くなった。自由入力は `Type something else'
+;; - 数字キー・自由入力（カーソルを合わせて `paste'）・`1' で送信・`2' で取り消しは
+;;   前と同じ。自由入力の欄からの ↓ + Enter も効く
+;; - 最終確認にもヒント行が出る。文言は無く、選択肢 2 つ（Submit answers / Cancel）
+;;   だけが目印
+;; - 複数選択からの → は、質問が 2 つ以上なら次のタブ（最終確認）へ進むが、
+;;   **質問が 1 つだけなら Submit の行にカーソルが移るだけ**で、そこで Enter が要る。
+;;   最終確認は出ない（plist の `:lone'・`:on-submit'）
 
 (defcustom zellij-send-askq-hint-regexp "^Enter to select · .*Esc to cancel"
-  "AskUserQuestion の画面を見分けるための正規表現。
-Claude Code が選択肢プロンプトの最下部に必ず出すヒント行に一致する。"
+  "AskUserQuestion の画面を見分けるための正規表現（Claude Code v2.1.303 まで）。
+Claude Code が選択肢プロンプトの最下部に必ず出すヒント行に一致する。
+2026-12 に確かめた v2.1.347 の形は `zellij-send--askq-ask-region' が見分ける。"
   :type 'regexp
   :group 'zellij-send)
 
-(defcustom zellij-send-askq-other-regexp "\\`Type something\\.?\\'"
+(defcustom zellij-send-askq-other-regexp "\\`Type something\\(?: else\\)?\\.?\\'"
   "自由入力（その他）の選択肢ラベルに一致する正規表現。"
   :type 'regexp
   :group 'zellij-send)
@@ -945,6 +974,78 @@ Claude Code が選択肢プロンプトの最下部に必ず出すヒント行�
   "最終確認画面を見分けるための正規表現。
 確認画面にはヒント行（`zellij-send-askq-hint-regexp'）が出ない（実測）ため、
 この行が確認画面を見つける唯一の目印になる。")
+
+(defconst zellij-send--askq-ask-regexp
+  "\\`  Ask\\(?:\\( · \\).+\\|  .+  Submit\\)\\'"
+  "v2.1.347 の質問画面の見出しに一致する正規表現。
+1 は質問が 1 つだけのとき（`Ask · 見出し'）に限り一致する。")
+
+(defconst zellij-send--askq-ask-option-regexp
+  "\\`  \\(?:\\(❯\\)\\| \\) \\([0-9]+\\)\\.[[:space:]]+\\(\\[\\(.\\)\\][[:space:]]+\\)?\\(.*?\\)[[:space:]]*\\'"
+  "v2.1.347 の選択肢の行に一致する正規表現。番号付けは
+`zellij-send--askq-option-regexp' と同じ。字下げの深さまで決めるのは、
+`3. …' で始まる説明文（もっと深い）を選択肢と読まないため。")
+
+(defun zellij-send--askq-ask-region (lines)
+  "LINES に v2.1.347 の質問画面があれば (見出し . 見出しとヒント行の間の行) を返す。
+最後の非空行が `esc to cancel' で終わり、その上に、罫線の直下の見出し
+（`zellij-send--askq-ask-regexp'）があるときだけ質問とみなす。どちらか片方
+だけなら `/model' の選択画面や、質問画面を引用した本文でもありうる。
+無ければ nil。"
+  (let* ((hint (zellij-send--askq-last-index lines "[^[:space:]]"))
+         (head (and hint
+                    (string-match-p "\\`  .*esc to cancel[[:space:]]*\\'"
+                                    (nth hint lines))
+                    (zellij-send--askq-last-index (seq-take lines hint)
+                                                  zellij-send--askq-ask-regexp)))
+         (above (and head
+                     (zellij-send--askq-last-index (seq-take lines head)
+                                                   "[^[:space:]]"))))
+    (when (and above (string-match-p "\\`─+\\'" (nth above lines)))
+      (cons (nth head lines) (seq-subseq lines (1+ head) hint)))))
+
+(defun zellij-send--askq-parse-ask (region)
+  "`zellij-send--askq-ask-region' の値 REGION を `zellij-send--askq-parse' の形にする。
+選択肢が読めなければ nil。"
+  (let (options question on-submit)
+    (dolist (line (cdr region))
+      (cond
+       ((string-match zellij-send--askq-ask-option-regexp line)
+        (push (list :num (string-to-number (match-string 2 line))
+                    :label (match-string 5 line)
+                    :desc nil
+                    :checked (equal (match-string 4 line) "✔")
+                    :box (and (match-string 3 line) t)
+                    :focused (and (match-string 1 line) t))
+              options))
+       ((string-match-p "\\`[[:space:]]*\\'" line) nil)
+       ;; 複数選択の末尾にある、番号の無い確定の行
+       ((string-match "\\`  \\(❯\\| \\) +\\(?:Next\\|Submit\\)\\'" line)
+        (setq on-submit (equal (match-string 1 line) "❯")))
+       (options
+        ;; 折り返した 2 行目以降は捨てる（`zellij-send--askq-enrich' が補う）
+        (unless (plist-get (car options) :desc)
+          (setcar options (plist-put (car options) :desc (string-trim-left line)))))
+       (t
+        ;; 見出しと選択肢の間は質問文だけ。折り返した行をつなぐ。つなぎ目の
+        ;; 両側が ASCII なら、折り返しで落ちた空白を戻す
+        (let ((text (replace-regexp-in-string "\\`[[:space:]]*\\(?:│ \\)?" "" line)))
+          (setq question
+                (cond ((null question) text)
+                      ((string-match-p "[!-~]\n[!-~]" (concat question "\n" text))
+                       (concat question " " text))
+                      (t (concat question text))))))))
+    (when options
+      (setq options (nreverse options))
+      (let ((review (equal (mapcar (lambda (o) (plist-get o :label)) options)
+                           '("Submit answers" "Cancel"))))
+        (list :kind (if review 'review 'question)
+              :question (or (and (not review) question) "質問")
+              :multi (and (seq-some (lambda (o) (plist-get o :box)) options) t)
+              :options options
+              :lone (and (string-match zellij-send--askq-ask-regexp (car region))
+                         (match-beginning 1) t)
+              :on-submit on-submit)))))
 
 (defun zellij-send--askq-last-index (lines regexp)
   "LINES で REGEXP に一致する最後の行番号を返す。無ければ nil。"
@@ -981,10 +1082,20 @@ Claude Code が選択肢プロンプトの最下部に必ず出すヒント行�
   :multi     複数選択なら t
   :options   選択肢のリスト。各要素は
              (:num N :label \"...\" :desc \"...\" :checked BOOL
-              :box BOOL :focused BOOL)"
-  (when (and screen
-             (or (string-match-p zellij-send-askq-hint-regexp screen)
-                 (string-match-p zellij-send--askq-review-regexp screen)))
+              :box BOOL :focused BOOL)
+v2.1.347 の画面ではさらに:
+  :lone      質問が 1 つだけなら t（複数選択の確定に → だけでなく Enter も要る）
+  :on-submit 番号の無い確定の行（Next / Submit）にカーソルがあれば t"
+  (when screen
+    (let ((ask (zellij-send--askq-ask-region (split-string screen "\n"))))
+      (if ask
+          (zellij-send--askq-parse-ask ask)
+        (zellij-send--askq-parse-old screen)))))
+
+(defun zellij-send--askq-parse-old (screen)
+  "v2.1.303 までの形の SCREEN を読む（`zellij-send--askq-parse' の本体）。"
+  (when (or (string-match-p zellij-send-askq-hint-regexp screen)
+            (string-match-p zellij-send--askq-review-regexp screen))
     (let* ((lines (split-string screen "\n"))
            (n (length lines))
            (hint (zellij-send--askq-last-index lines zellij-send-askq-hint-regexp))

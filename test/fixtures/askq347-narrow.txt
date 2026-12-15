@@ -1,0 +1,65 @@
+#fixture: name=askq347-narrow
+#fixture: captured=2026-12-15T14:45:11+0900
+#fixture: zellij=zellij 0.46.1
+#fixture: agent=claude 2.1.347 (Claude Code)
+#fixture: panes-header=TAB_ID  TAB_POS  TAB_NAME  PANE_ID  TYPE  TITLE  COMMAND  CWD  FOCUSED  FLOATING  EXITED  X  Y  ROWS  COLS
+#fixture: pane=0  0  Tab #1  terminal_1  terminal  claude --model haiku  claude --model haiku  /private/tmp/claude-501/s/098535884181/scratchpad/w1  true  false  false  0  1  58  80
+#fixture: note=幅の狭いペイン（質問文・ヒント行が折り返す）。自由入力にカーソル
+❯ AskUserQuestionツールを1回だけ使い、2つの質問を同時に出して。1問目: header
+  は 好きな色、単一選択、選択肢は 赤・青・緑（それぞれ説明つき）。2問目:
+  header は 好きな果物、multiSelect は true、選択肢は
+  りんご・みかん・ぶどう（説明つき）。
+
+⏺ Declined to answer Claude's questions:
+  ⎿  · 好きな色はどれですか？ (赤 / 青 / 緑)
+     · 好きな果物はどれですか？（複数選択可） (りんご / みかん / ぶどう)
+
+❯ AskUserQuestionツールで質問を1つだけ出して。header は 季節、multiSelect は
+  true、選択肢は 春・夏・秋。夏の説明だけ150字くらいの長い文にして。
+
+⏺ Answered Claude's questions:
+  ⎿  · 好きな季節はどれですか？（複数選択可） → 春,
+     AskUserQuestionツールで質問を1つだけ出して。header は 季節、multiSelect は
+     true、選択肢は 春・夏・秋。夏の説明だけ150字くらいの長い文にして。
+
+⏺ AskUserQuestion で質問を1つ出し、回答は「春」でした。
+
+  ただし、自由記述欄に今回の依頼文がそのまま入っていました。そのため、回答が「
+  春」だけなのか、記述の扱いも含めた意図なのかは判断できません。必要なら教えて
+  ください。
+
+∷ Interrupted · What should Claude do instead?
+
+❯ AskUserQuestionツールで質問を1つだけ出して。header は
+  動物、単一選択、選択肢は 犬・猫。
+
+⏺ Declined to answer Claude's questions:
+  ⎿  · 好きな動物はどれですか？ (犬 / 猫)
+
+❯ /model
+  ⎿  Kept model as Haiku 5.5
+
+❯ /resume
+  ⎿  Resume cancelled
+
+❯ AskUserQuestionツールを1回だけ使い、2つの質問を同時に出して。1問目: header
+  は 季節、単一選択、質問文は100字くらいの長い文、選択肢は
+  春・夏（説明も60字くらい）。2問目: header は 動物、multiSelect は
+  true、選択肢は 犬・猫。
+
+───────────────────────────────────────────────────────────────────────────────
+  Ask  季節   動物   Submit
+
+  │ 一年の中でいちばん好きな季節はどれですか？この質問は、普段どんな季節に心
+  │ が動くのか、どの季節に出かけたくなるのか、どの季節の食べ物や風景が恋しく
+  │ なるのかを知るためのものです。気温や天気、行事や思い出なども含めて、いち
+  │ ばん気持ちが向く季節を一つ選んでください。
+    1. 春
+       桜が咲き、暖かな日差しと新しい芽吹きを感じられる季節です。新生活や出会
+       いの思い出とも結びつきやすく、外に出かけたくなります。
+    2. 夏
+       日が長く、海や花火大会、夏祭りなど屋外で過ごす楽しみが多い季節です。暑
+       さは厳しいものの、冷たい飲み物や旬の果物がおいしい時期です。
+  ❯ 3. Type something else
+
+  enter to submit · ctrl+x ctrl+e to edit in Vim · esc to cancel

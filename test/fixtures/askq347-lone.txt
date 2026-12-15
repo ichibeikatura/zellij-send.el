@@ -1,0 +1,65 @@
+#fixture: name=askq347-lone
+#fixture: captured=2026-12-15T14:43:32+0900
+#fixture: zellij=zellij 0.46.1
+#fixture: agent=claude 2.1.347 (Claude Code)
+#fixture: panes-header=TAB_ID  TAB_POS  TAB_NAME  PANE_ID  TYPE  TITLE  COMMAND  CWD  FOCUSED  FLOATING  EXITED  X  Y  ROWS  COLS
+#fixture: pane=0  0  Tab #1  terminal_1  terminal  claude --model haiku  claude --model haiku  /private/tmp/claude-501/s/098535884181/scratchpad/w1  true  false  false  0  1  58  160
+#fixture: note=質問 1 つの単一選択
+
+ ▐▛███▛█   Claude Code v2.1.347
+▝▜██████▀  Haiku 5.5 · Claude Pro
+ ▝▝   ▝▝   /private/tmp/claude-501/s/098535884181/scratchpad/w1
+
+⚠ Your login expires in 2 days · run /login to renew
+
+❯ AskUserQuestionツールを1回だけ使い、2つの質問を同時に出して。1問目: header は 好きな色、単一選択、選択肢は 赤・青・緑（それぞれ説明つき）。2問目: header は
+  好きな果物、multiSelect は true、選択肢は りんご・みかん・ぶどう（説明つき）。
+
+⏺ Answered Claude's questions:
+  ⎿  · 好きな色はどれですか？ → 青
+     · 好きな果物はどれですか？（複数選択可） → りんご, ぶどう, ab
+
+⏺ AskUserQuestion で2問を同時に出し、回答は次のとおりでした。
+
+  - 好きな色: 青
+  - 好きな果物（複数選択）: りんご、ぶどう、そして「ab」という自由記述が1つ入りました。「ab」が何を指すのかは分からないので、必要なら教えてください。
+
+✻ Churned for 5s · done 14:41
+
+❯ AskUserQuestionツールを1回だけ使い、2つの質問を同時に出して。1問目: header は 好きな色、単一選択、選択肢は 赤・青・緑（それぞれ説明つき）。2問目: header は
+  好きな果物、multiSelect は true、選択肢は りんご・みかん・ぶどう（説明つき）。
+
+⏺ Declined to answer Claude's questions:
+  ⎿  · 好きな色はどれですか？ (赤 / 青 / 緑)
+     · 好きな果物はどれですか？（複数選択可） (りんご / みかん / ぶどう)
+
+❯ AskUserQuestionツールで質問を1つだけ出して。header は 季節、multiSelect は true、選択肢は 春・夏・秋。夏の説明だけ150字くらいの長い文にして。
+
+⏺ Answered Claude's questions:
+  ⎿  · 好きな季節はどれですか？（複数選択可） → 春, AskUserQuestionツールで質問を1つだけ出して。header は 季節、multiSelect は true、選択肢は
+     春・夏・秋。夏の説明だけ150字くらいの長い文にして。
+
+⏺ AskUserQuestion で質問を1つ出し、回答は「春」でした。
+
+  ただし、自由記述欄に今回の依頼文がそのまま入っていました。そのため、回答が「春」だけなのか、記述の扱いも含めた意図なのかは判断できません。必要なら教えてくださ
+  い。
+
+∷ Interrupted · What should Claude do instead?
+
+❯ AskUserQuestionツールで質問を1つだけ出して。header は 動物、単一選択、選択肢は 犬・猫。
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · 動物
+
+  好きな動物はどれですか？
+  ❯ 1. 犬
+       人懐っこく、散歩や遊びで一緒に過ごす時間を楽しめる動物です。
+    2. 猫
+       マイペースで落ち着きがあり、静かに寄り添ってくれる動物です。
+    3. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel

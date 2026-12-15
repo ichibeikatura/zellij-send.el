@@ -106,10 +106,64 @@ dump-screen の生の出力を、本体が受信後に通す処理（正規形�
                    '("Submit answers" "Cancel")))
     (should (equal (zellij-send-parse-test--options q :focused) '(t nil)))))
 
+(ert-deftest zellij-send-parse-test-askq347 ()
+  "v2.1.347 の質問画面を読む。"
+  (cl-flet ((q (name) (zellij-send--askq-parse (zellij-send-parse-test--screen name)))
+            (opts (q key) (zellij-send-parse-test--options q key)))
+    (let ((q (q "askq347-single")))
+      (should (eq (plist-get q :kind) 'question))
+      (should (equal (plist-get q :question) "好きな色はどれですか？"))
+      (should-not (or (plist-get q :multi) (plist-get q :lone)))
+      (should (equal (opts q :label) '("赤" "青" "緑" "Type something else")))
+      (should (equal (opts q :focused) '(t nil nil nil)))
+      (should (equal (plist-get (car (plist-get q :options)) :desc)
+                     "情熱や活力を感じさせる暖色です。"))
+      (should (equal (mapcar (lambda (o) (and (zellij-send--askq-other-p o) t))
+                             (plist-get q :options))
+                     '(nil nil nil t))))
+    (should (equal (opts (q "askq347-other") :focused) '(nil nil nil t)))
+    (let ((q (q "askq347-multi")))
+      (should (plist-get q :multi))
+      (should-not (plist-get q :lone))
+      (should (equal (opts q :checked) '(nil t nil nil)))
+      (should (equal (opts q :box) '(t t t t)))
+      ;; 番号の無い Next の行を、自由入力の説明と読まない
+      (should-not (plist-get (car (last (plist-get q :options))) :desc)))
+    (let ((q (q "askq347-review")))
+      (should (eq (plist-get q :kind) 'review))
+      (should (equal (opts q :label) '("Submit answers" "Cancel"))))
+    ;; 質問が 1 つだけ
+    (should (plist-get (q "askq347-lone") :lone))
+    (let ((q (q "askq347-multi-lone")))
+      (should (plist-get q :lone))
+      (should (plist-get q :multi))
+      ;; 折り返した説明の続きを選択肢と読まない
+      (should (equal (opts q :num) '(1 2 3 4)))
+      (should-not (plist-get q :on-submit)))
+    (let ((q (q "askq347-on-submit")))
+      (should (plist-get q :on-submit))
+      (should (equal (opts q :focused) '(nil nil nil))))
+    ;; 狭いペイン: 質問文の `│' を落としてつなぎ、ヒント行の頭が欠けても読む
+    (let ((q (q "askq347-narrow")))
+      (should (string-prefix-p "一年の中でいちばん好きな季節はどれですか？この質問は、普段どんな季節に心が動くのか、"
+                               (plist-get q :question)))
+      (should (equal (opts q :focused) '(nil nil t))))))
+
+(ert-deftest zellij-send-parse-test-askq347-needs-both-marks ()
+  "見出しとヒント行の片方だけ、または末尾に無い引用は質問と読まない。"
+  (let ((screen (zellij-send-parse-test--screen "askq347-single")))
+    (should (zellij-send--askq-parse screen))
+    (should-not (zellij-send--askq-parse
+                 (replace-regexp-in-string "^  Ask .*" "  Select color" screen)))
+    (should-not (zellij-send--askq-parse
+                 (replace-regexp-in-string "esc to cancel" "esc to close" screen)))
+    (should-not (zellij-send--askq-parse (concat screen "\n⏺ 上は質問画面の引用です\n❯ ")))))
+
 (ert-deftest zellij-send-parse-test-askq-not-question ()
   "質問ではない画面（待機・作業中・信頼確認・スラッシュメニュー）を質問と読まない。"
   (dolist (name '("idle" "idle-after-turn" "working-spinner" "working-streaming"
-                  "claude-trust" "slash-menu-top" "slash-arg-config"))
+                  "claude-trust" "slash-menu-top" "slash-arg-config"
+                  "claude-permission" "slash-picker-model347"))
     (should-not (zellij-send--askq-parse (zellij-send-parse-test--screen name)))))
 
 ;;; 2. フックの原文で補う
@@ -533,6 +587,7 @@ NAME（既定は `/effort'）の引数を確かめる。最後の画面は何度
   (dolist (case '(("askq-single" "claude" t)
                   ("askq-review" "claude" t)
                   ("claude-permission" "claude" t)
+                  ("askq347-single" "claude" t)
                   ("codex-select" "codex" t)
                   ("agy-permission" "agy" t)
                   ;; agy の `> 1.' は claude のバッファでは markdown 引用と区別できない
@@ -574,6 +629,10 @@ NAME（既定は `/effort'）の引数を確かめる。最後の画面は何度
                   ("askq-single" "claude" prompt)
                   ("askq-review" "claude" prompt)
                   ("claude-permission" "claude" prompt)
+                  ("askq347-single" "claude" prompt)
+                  ("askq347-multi-lone" "claude" prompt)
+                  ("askq347-on-submit" "claude" prompt)
+                  ("askq347-review" "claude" prompt)
                   ("claude-trust" "claude" idle)
                   ("codex-select" "codex" prompt)
                   ("agy-permission" "agy" prompt)

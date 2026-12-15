@@ -1,0 +1,65 @@
+#fixture: name=askq347-multi-lone
+#fixture: captured=2026-12-15T14:42:48+0900
+#fixture: zellij=zellij 0.46.1
+#fixture: agent=claude 2.1.347 (Claude Code)
+#fixture: panes-header=TAB_ID  TAB_POS  TAB_NAME  PANE_ID  TYPE  TITLE  COMMAND  CWD  FOCUSED  FLOATING  EXITED  X  Y  ROWS  COLS
+#fixture: pane=0  0  Tab #1  terminal_1  terminal  claude --model haiku  claude --model haiku  /private/tmp/claude-501/s/098535884181/scratchpad/w1  true  false  false  0  1  58  160
+#fixture: note=質問 1 つの複数選択（説明が折り返す）
+
+ ▐▛███▛█   Claude Code v2.1.347
+▝▜██████▀  Haiku 5.5 · Claude Pro
+ ▝▝   ▝▝   /private/tmp/claude-501/s/098535884181/scratchpad/w1
+
+⚠ Your login expires in 2 days · run /login to renew
+
+❯ AskUserQuestionツールを1回だけ使い、2つの質問を同時に出して。1問目: header は 好きな色、単一選択、選択肢は 赤・青・緑（それぞれ説明つき）。2問目: header は
+  好きな果物、multiSelect は true、選択肢は りんご・みかん・ぶどう（説明つき）。
+
+⏺ Answered Claude's questions:
+  ⎿  · 好きな色はどれですか？ → 青
+     · 好きな果物はどれですか？（複数選択可） → りんご, ぶどう, ab
+
+⏺ AskUserQuestion で2問を同時に出し、回答は次のとおりでした。
+
+  - 好きな色: 青
+  - 好きな果物（複数選択）: りんご、ぶどう、そして「ab」という自由記述が1つ入りました。「ab」が何を指すのかは分からないので、必要なら教えてください。
+
+✻ Churned for 5s · done 14:41
+
+❯ AskUserQuestionツールを1回だけ使い、2つの質問を同時に出して。1問目: header は 好きな色、単一選択、選択肢は 赤・青・緑（それぞれ説明つき）。2問目: header は
+  好きな果物、multiSelect は true、選択肢は りんご・みかん・ぶどう（説明つき）。
+
+⏺ Declined to answer Claude's questions:
+  ⎿  · 好きな色はどれですか？ (赤 / 青 / 緑)
+     · 好きな果物はどれですか？（複数選択可） (りんご / みかん / ぶどう)
+
+❯ AskUserQuestionツールで質問を1つだけ出して。header は 季節、multiSelect は true、選択肢は 春・夏・秋。夏の説明だけ150字くらいの長い文にして。
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · 季節
+
+  好きな季節はどれですか？（複数選択可）
+  ❯ 1. [ ] 春
+           桜が咲き、気温が穏やかで過ごしやすい季節です。新生活が始まる時期でもあり、外に出かけたくなる気持ちが高まります。
+    2. [ ] 夏
+           日が長く、海や山、花火大会など屋外で過ごす楽しみが多い季節です。暑さは厳しいものの、冷たい飲み物やかき氷、夏野菜や果物がおいしくなるのもこの季節な
+           らではです。夏祭りや盆踊りに参加して、夜風に吹かれながら過ごす時間は、日本の夏らしい思い出として長く心に残ることでしょう。毎年この季節を心待ちにす
+           る人も多いはずです。
+    3. [ ] 秋
+           涼しい風が吹き、紅葉や実りの季節として知られています。読書や食欲の秋と言われるように、落ち着いて過ごせる時間が増える季節です。
+    4. [ ] Type something else
+       Submit
+
+  ↑/↓ to navigate · space to toggle · esc to cancel

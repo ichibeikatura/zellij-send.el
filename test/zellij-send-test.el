@@ -1827,6 +1827,29 @@ ASCII と日本語は拾わない（全部測ると初回に 0.64 秒固まっ�
         ;; 下へ 1 回送ってから、画面で 4 番に着いたことを確かめた
         (should (equal keys '(((27 91 66)))))))))
 
+(ert-deftest zellij-send-test-askq-submit-lone ()
+  "質問 1 つの複数選択は、Submit の行に移ったのを確かめてから Enter を送る。"
+  (dolist (case '((t . ((27 91 67) (13))) (nil . ((27 91 67)))))
+    (let (keys)
+      (zellij-send-test--with-draft-board nil
+        (cl-letf (((symbol-function 'zellij-send--dump-screen-async)
+                   (lambda (_s cb &rest _)
+                     (funcall cb (concat "────\n  Ask · 季節\n\n  好きな季節は？\n\n"
+                                         "    1. [✔] 春\n    2. [ ] 夏\n"
+                                         (if (car case) "  ❯    Submit" "       Submit")
+                                         "\n\n  enter to confirm · esc to cancel"))))
+                  ((symbol-function 'zellij-send--askq-send-keys)
+                   (lambda (_op seq cb) (setq keys (append keys seq)) (funcall cb t)))
+                  ((symbol-function 'zellij-send--askq-after) #'ignore)
+                  ((symbol-function 'message) #'ignore)
+                  ((symbol-function 'zellij-send--op-later)
+                   (lambda (_op _delay fn &rest args) (apply fn args))))
+          (zellij-send--askq-submit-multi
+           (zellij-send--op-begin (current-buffer) 'askq) nil t)
+          (should (equal keys (cdr case)))
+          ;; 移れなければ、操作を終える
+          (should (eq (and (zellij-send--op-current) t) (car case))))))))
+
 (ert-deftest zellij-send-test-list-sessions-failed-is-not-empty ()
   "セッション一覧の取得に失敗しても、0 件と読んで黒板を消さない。"
   (let ((buf (generate-new-buffer " *zjs-quit*")) polled)
