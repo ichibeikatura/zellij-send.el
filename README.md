@@ -139,7 +139,7 @@ Inside `*ai-session-name*`:
 | Key | Action                                                       |
 |-----|--------------------------------------------------------------|
 | `e` | Open reply buffer (write a reply while reading the response) |
-| `n` | Send a number (prompts for input)                            |
+| `n` | Answer the choice on screen by number (prompts for input)    |
 | `h` | Pick from the send history                                   |
 | `u` | Answer the on-screen question (AskUserQuestion)               |
 | `k` | Key passthrough mode (arrows / RET / SPC go to the pane)      |
@@ -246,7 +246,7 @@ Refetches the pane and resumes automatic updates — after `a`, and equally afte
 
 ### Numbered prompts
 
-Numbered choices (claude's `❯ 1.`, codex's `› 1.`, agy's `> 1.`) are highlighted. Send your choice with `C-c C-a` → `n`.
+Numbered choices (claude's `❯ 1.`, codex's `› 1.`, agy's `> 1.`) are highlighted. Send your choice with `C-c C-a` → `n`. The screen is checked just before sending, and nothing is sent unless a choice is showing. Claude Code takes 1–9 this way (in a multi-select question the number toggles the item); use key passthrough mode for anything else.
 
 ### Answering questions (AskUserQuestion / `C-c C-q`)
 

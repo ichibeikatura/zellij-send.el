@@ -87,6 +87,21 @@
 ;; ↑↓ と RET で選ぶ。あれは画面を解釈せず生のキーを送るのでどこでも効く。
 ;; **未確認の CLI をここに足さないこと**——選択ではない別の操作になりうる。
 ;;
+;; [:number-keys]
+;; 2026-12-15 実測（Claude Code v2.1.347 / zellij 0.46.1）: claude は
+;; `paste' + CR の数字を選択として扱わなくなっていた。数字のキー 1 つを
+;; `write' で送れば、どの画面でも効く:
+;;
+;;   画面                        `paste' + CR の数字          `write' の数字 1 つ
+;;   Bash の許可（test/fixtures/  会話への入力「1」が溜まり、   その番号で確定
+;;   claude-permission.txt）      許可の画面は残る
+;;   AskUserQuestion 単一選択     自由入力の答え「2」になる     その番号で確定
+;;   AskUserQuestion 複数選択     （未確認）                    チェックの切り替え
+;;
+;; キーだけで確定するので **Enter を足さない**（次の画面まで確定しうる）。
+;; 10 以上は最初の桁で確定してしまうので送らない。agy は上の 2026-09-07 の
+;; 実測どおり `paste' + CR のまま（生のキーは未確認）。
+;;
 ;; [zellij-send-slash-support-alist]
 ;; `zellij-send-compact' / `zellij-send-cc-clear' はこの表を見て、
 ;; 対応が判っていないコマンドのときは送らない。「テキストを送るだけだから
@@ -111,7 +126,7 @@
 ;; 回答をしたので、**自己申告だけで表に足さないこと**。
 
 (defconst zellij-send--capabilities
-  '((number-reply     . "選択肢に数字（本文と同じ paste + CR）で答えられる")
+  '((number-reply     . "選択肢に数字で答えられる（送り方は `:number-keys'）")
     (compact          . "/compact を持つ")
     (clear            . "/clear を持つ")
     (slash-completion . "補完メニューを読んでスラッシュコマンドを選べる（Claude Code の画面）")
@@ -124,7 +139,7 @@
   "`zellij-send-agents' の `:capabilities' に書ける能力と、その意味。")
 
 (defcustom zellij-send-agents
-  '(("claude" :progress-file "CLAUDE.md"
+  '(("claude" :progress-file "CLAUDE.md" :number-keys t
      :capabilities (number-reply compact clear slash-completion askq
                     transcript output-log remote-control join-wrapped
                     strip-margin))
@@ -141,6 +156,8 @@
                   省けば `zellij-send-prompt-marker-regexp'
   :progress-file  `zellij-send-save-progress' が書かせるファイル。
                   省けば `zellij-send-progress-file-default'
+  :number-keys    non-nil なら、選択肢の番号を生のキー 1 つで送る（1〜9 だけ）。
+                  省けば本文と同じ貼り付け + Enter（能力 `number-reply'）
   :capabilities   能力のシンボルのリスト（`zellij-send--capabilities'）
 
 **実機で確かめた能力だけを書くこと。** エージェントの自己申告は信用しない
@@ -1143,7 +1160,7 @@ subscribe が記録した `zellij-send--last-content' を優先する（更新�
 (cl-defstruct (zellij-send-op (:constructor zellij-send--op-make)
                               (:copier nil))
   "黒板のペインに対して非同期に進む 1 つの操作。"
-  kind          ; `slash-collect' / `slash-arg' / `slash-picker' / `askq' / `quit'
+  kind          ; `slash-collect' / `slash-arg' / `slash-picker' / `askq' / `quit' / `choice'
   buffer        ; 黒板バッファ
   started-at    ; 始めた時刻
   deadline      ; これを過ぎたら無効とみなす
@@ -1156,7 +1173,7 @@ subscribe が記録した `zellij-send--last-content' を優先する（更新�
 
 (defconst zellij-send--op-lifetimes
   '((slash-collect . 120) (slash-arg . 120) (slash-picker . 3600) (askq . 3600)
-    (quit . 3600))
+    (quit . 3600) (choice . 10))
   "操作の種類 → 始めてから無効とみなすまでの秒数。
 コールバックが返らないまま残っても、永久に塞がないための歯止め。
 一覧の取得は普通 8 秒前後、`zellij-send-slash-max-rounds' を使い切っても
@@ -1169,7 +1186,8 @@ subscribe が記録した `zellij-send--last-content' を優先する（更新�
     (slash-arg     . "スラッシュコマンドの引数を確認中です。数秒後にもう一度どうぞ")
     (slash-picker  . "スラッシュコマンドの選択画面を開いています。先にミニバッファで選ぶか中止してください")
     (askq          . "回答の途中です")
-    (quit          . "閉じる前の作業ログを書かせています（止めるなら M-x zellij-send-abort）"))
+    (quit          . "閉じる前の作業ログを書かせています（止めるなら M-x zellij-send-abort）")
+    (choice        . "選択肢の番号を送っています"))
   "別の操作が走っているときに断る文面。走っている方の種類で選ぶ。")
 
 (defun zellij-send--op-current (&optional buf)

@@ -1131,18 +1131,52 @@ claude のログが開けてしまい、自分の出力だと誤解する（astr
   (with-current-buffer (zellij-send--reply-main)
     (zellij-send-interrupt)))
 
-(defun zellij-send-reply-number ()
-  "数字を入力して zellij セッションに送信する。
-数字が選択として効くと確かめたエージェント（能力 `number-reply'）だけ。"
-  (interactive)
+(defun zellij-send--send-choice (n)
+  "カレントの黒板のペインが選択肢待ちなら、選択肢の番号 N を送る。
+数字が選択として効くと確かめたエージェント（能力 `number-reply'）だけ。
+送り方は `zellij-send-agents' の `:number-keys'（生のキー 1 つか、貼り付け +
+Enter か）。
+
+選択肢待ちかは、送る直前にペインの画面を取り直して確かめる
+（`zellij-send--screen-prompt-p'）。選択肢が無い画面や、まだ描かれていない
+画面に送ると、ただの入力として届くため。"
   (zellij-send--assert-session)
   (zellij-send--assert-capability 'number-reply)
   (let ((session zellij-send--session)
-        (n (read-number "送る数字: ")))
-    (zellij-send--send session (number-to-string n)
-                       (lambda (ok)
-                         (when ok
-                           (message "送信しました: %d → [%s]" n session))))))
+        (keys (zellij-send--agent-get (zellij-send--agent-name) :number-keys)))
+    (unless (and (integerp n) (> n 0))
+      (user-error "選択肢の番号ではありません: %s" n))
+    (when (and keys (> n 9))
+      (user-error "数字で答えられるのは 1〜9 です。C-c C-t のキー透過モードで ↑↓ と RET を使ってください"))
+    (zellij-send--op-assert-free)
+    (let ((op (zellij-send--op-begin (current-buffer) 'choice)))
+      (zellij-send--op-dump
+       op
+       (lambda (screen)
+         (zellij-send--op-end op)
+         (cond
+          ((null screen)
+           (message "[%s] の画面を取得できないので、番号を送りませんでした" session))
+          ((not (zellij-send--screen-prompt-p screen))
+           (message "[%s] は選択肢待ちではないので、番号を送りませんでした" session))
+          (t
+           (let ((done (lambda (ok)
+                         (message (if ok "選択 %d を送信 → [%s]"
+                                    "選択 %d の送信に失敗しました → [%s]")
+                                  n session))))
+             (if keys
+                 (zellij-send--send-keys session (list (+ ?0 n))
+                                         (lambda (exit) (funcall done (zerop exit))))
+               (zellij-send--send session (number-to-string n) done)))
+           (zellij-send--clear-prompt-highlight))))))))
+
+(defun zellij-send-reply-number ()
+  "番号を入力して、出ている選択肢に答える（`zellij-send--send-choice'）。
+選択肢が出ていなければ送らない。"
+  (interactive)
+  (zellij-send--assert-session)
+  (zellij-send--assert-capability 'number-reply)
+  (zellij-send--send-choice (read-number "選択肢の番号: ")))
 
 (defvar zellij-send-reply-mode-map
   (let ((map (make-sparse-keymap)))
@@ -1209,7 +1243,7 @@ claude のログが開けてしまい、自分の出力だと誤解する（astr
     ("=" "直近の編集を diff で見る" zellij-send-show-last-diff)]
    ["送信"
     ("e" "答える（返信バッファを開く）" zellij-send-reply)
-    ("n" "答える（数字を送る）"         zellij-send-reply-number)
+    ("n" "答える（選択肢の番号を送る）" zellij-send-reply-number)
     ("h" "送信履歴から選ぶ"             zellij-send-history-select)
     ("u" "質問に答える (AskUserQuestion)" zellij-send-answer-question)
     ("k" "キー透過モード（↑↓ RET SPC）" zellij-send-keys-mode)]
@@ -1505,21 +1539,10 @@ SCREEN は `zellij-send--last-screen' を読んであればその値（読み直
 
 (defun zellij-send-choice-to-session (buf n)
   "黒板 BUF のペインが選択肢待ちなら、選択肢の番号 N を送る。
-数字が選択として効くと確かめたエージェントだけ
-（能力 `number-reply'。codex には効かない）。
-選択待ちかは黒板の中身ではなく受け取った画面で確かめる
-（`zellij-send--screen-prompt-p'）。フックの知らせだけでは送らない——
-ダイアログが描かれる前に数字を送ると、ただの入力として届く。"
+選択肢待ちかは送る直前に画面を取り直して確かめる
+（`zellij-send--send-choice'）。"
   (with-current-buffer buf
-    (zellij-send--assert-capability 'number-reply)
-    (unless (zellij-send--screen-prompt-p (zellij-send--last-screen))
-      (user-error "[%s] は選択肢待ちではありません" zellij-send--session))
-    (let ((session zellij-send--session))
-      (zellij-send--send session (number-to-string n)
-                         (lambda (ok)
-                           (when ok
-                             (message "選択 %d を送信 → [%s]" n session))))
-      (zellij-send--clear-prompt-highlight))))
+    (zellij-send--send-choice n)))
 
 ;; zellij のセッション一覧（`zellij-send-list-sessions'）は zellij を呼ぶ層の
 ;; zellij-send-core.el にある。(:ok SESSIONS) か (:failed REASON) を渡す。

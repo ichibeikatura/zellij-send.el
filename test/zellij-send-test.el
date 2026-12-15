@@ -1033,6 +1033,40 @@ codex は数字キーを選択として受け付けない（実測）ので能�
       (setq-local zellij-send--command nil)
       (should-error (zellij-send--assert-capability 'number-reply) :type 'user-error))))
 
+(ert-deftest zellij-send-test-send-choice ()
+  "番号は、取り直した画面に選択肢があるときだけ、CLI ごとの送り方で送る。"
+  (dolist (case '(("claude" "❯ 1. Yes\n  2. No" 2 (keys (50)))
+                  ("agy"    "> 1. Yes\n  2. No" 2 (paste "2"))
+                  ;; 10 以上は、生のキーでは最初の桁で確定してしまう
+                  ("claude" "❯ 1. Yes\n  2. No" 12 error)
+                  ("agy"    "> 1. Yes\n  2. No" 12 (paste "12"))
+                  ("claude" "❯ 1. Yes\n  2. No" 0 error)
+                  ("claude" "❯ 1. Yes\n  2. No" 1.5 error)
+                  ("codex"  "› 1. Yes\n  2. No" 1 error)
+                  ;; 選択肢が無い・画面を取れない
+                  ("claude" "⏺ 本文\n❯ " 1 nil)
+                  ("claude" nil 1 nil)))
+    (with-temp-buffer
+      (let (sent)
+        (setq-local zellij-send--session "proj00")
+        (setq-local zellij-send--command (nth 0 case))
+        ;; 受け取った画面は古いことがあるので、判定に使わない
+        (setq-local zellij-send--last-content "❯ 1. 古い画面の選択肢")
+        (cl-letf (((symbol-function 'zellij-send--dump-screen-async)
+                   (lambda (_s cb &rest _) (funcall cb (nth 1 case))))
+                  ((symbol-function 'zellij-send--send-keys)
+                   (lambda (_s bytes &optional _cb) (setq sent (list 'keys bytes))))
+                  ((symbol-function 'zellij-send--send)
+                   (lambda (_s text &optional _cb) (setq sent (list 'paste text))))
+                  ((symbol-function 'message) #'ignore))
+          (if (eq (nth 3 case) 'error)
+              (should-error (zellij-send-choice-to-session (current-buffer) (nth 2 case))
+                            :type 'user-error)
+            (zellij-send-choice-to-session (current-buffer) (nth 2 case))
+            (should (equal sent (nth 3 case))))
+          (should-not (and (eq (nth 3 case) 'error) sent))
+          (should-not (zellij-send--op-current)))))))
+
 (ert-deftest zellij-send-test-confirmed-capable-p ()
   "ペインに打ち込む機能は、コマンドが確定しているときだけ許す。
 `zellij-send--command' が nil のときに既定値で代用すると、

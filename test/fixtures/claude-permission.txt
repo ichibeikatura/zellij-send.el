@@ -1,0 +1,55 @@
+#fixture: name=claude-permission
+#fixture: captured=2026-12-15T14:36:51+0900
+#fixture: zellij=zellij 0.46.1
+#fixture: agent=claude 2.1.347 (Claude Code)
+#fixture: panes-header=TAB_ID  TAB_POS  TAB_NAME  PANE_ID  TYPE  TITLE  COMMAND  CWD  FOCUSED  FLOATING  EXITED  X  Y  ROWS  COLS
+#fixture: pane=0  0  Tab #1  terminal_1  terminal  claude --model haiku --permission-mode default  claude --model haiku --permission-mode default  /private/tmp/claude-501/s/098535884181/scratchpad/w1  false  false  false  75  1  48  75
+#fixture: note=Bash の許可画面
+❯ AskUserQuestionツールで、質問を1つだけ出して。単一選択で選択肢は
+  赤・青・緑。
+
+⏺ Answered Claude's questions:
+  ⎿  · どの色を選びますか？ → 青
+
+⏺ ユーザーは「青」を選びました。
+
+✻ Sautéed for 3s · done 14:35
+
+❯ AskUserQuestionツールで、質問を1つだけ出して。multiSelect を true
+  にして選択肢は 赤・青・緑。
+
+⏺ Declined to answer Claude's questions:
+  ⎿  · どの色を選びますか？（複数選択可） (赤 / 青 / 緑)
+
+❯ AskUserQuestionツールで、質問を1つだけ出して。単一選択で選択肢は
+  犬・猫。
+
+⏺ Answered Claude's questions:
+  ⎿  · 犬と猫、どちらを選びますか？ → 2
+
+⏺ 質問への回答は「2」でした。選択肢の番号として「猫」を指すと解釈しますが、
+  回答が意図と違う場合は教えてください。
+
+✻ Crunched for 4s · done 14:36
+
+❯ Bashツールで echo hi を実行して
+
+⏺ Printing hi
+  ⎿  $ echo hi
+
+───────────────────────────────────────────────────────────────────────────
+ Bash command
+ Print hi
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ echo hi
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Rule Bash from shared project settings says to ask.
+ /permissions to update rules
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel

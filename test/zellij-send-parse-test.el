@@ -532,6 +532,7 @@ NAME（既定は `/effort'）の引数を確かめる。最後の画面は何度
   "claude の ❯・codex の ›・agy の > を、それぞれのバッファでだけ拾う。"
   (dolist (case '(("askq-single" "claude" t)
                   ("askq-review" "claude" t)
+                  ("claude-permission" "claude" t)
                   ("codex-select" "codex" t)
                   ("agy-permission" "agy" t)
                   ;; agy の `> 1.' は claude のバッファでは markdown 引用と区別できない
@@ -572,6 +573,7 @@ NAME（既定は `/effort'）の引数を確かめる。最後の画面は何度
                   ("working-streaming" "claude" idle)
                   ("askq-single" "claude" prompt)
                   ("askq-review" "claude" prompt)
+                  ("claude-permission" "claude" prompt)
                   ("claude-trust" "claude" idle)
                   ("codex-select" "codex" prompt)
                   ("agy-permission" "agy" prompt)
