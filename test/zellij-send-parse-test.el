@@ -867,6 +867,28 @@ NAME（既定は `/effort'）の引数を確かめる。最後の画面は何度
                (concat (zellij-send-parse-test--screen "slash-picker-model")
                        "\n────\n❯ \n────\n"))))
 
+(ert-deftest zellij-send-parse-test-slash-picker-parse-347 ()
+  "v2.1.347 の選択画面を読む。狭いペインで折り返しても選択肢を落とさない。"
+  (cl-flet ((opts (name key)
+              (mapcar (lambda (o) (plist-get o key))
+                      (zellij-send--slash-picker-parse
+                       (zellij-send-parse-test--screen name)))))
+    (should (equal (opts "slash-picker-model347" :label)
+                   '("Default (recommended)" "Opus 5.5" "Sonnet 5.5"
+                     "Fable 5.2" "Haiku 5.5")))
+    (should (equal (opts "slash-picker-model347" :current) '(nil nil nil nil t)))
+    ;; 使用中のモデルが More models の中にあると 6 件目に並ぶ
+    (should (equal (opts "slash-picker-model347-more" :num) '(1 2 3 4 5 6)))
+    (should (equal (car (last (opts "slash-picker-model347-more" :label)))
+                   "Opus 4.6"))
+    (should (equal (opts "slash-picker-model347-narrow" :label)
+                   '("Default (recommended)" "Opus" "Fable" "Sonnet" "Haiku"))))
+  ;; 質問画面もヒント行の末尾は `esc to cancel' だが、選択画面とは読まない
+  (dolist (name '("askq347-single" "askq347-lone" "askq347-multi"
+                  "askq347-review" "claude-permission"))
+    (should-not (zellij-send--slash-picker-parse
+                 (zellij-send-parse-test--screen name)))))
+
 (defun zellij-send-parse-test--pick (answer &optional closed)
   "待機中のペインで `/model' の選択画面を開き、ミニバッファに ANSWER を返して通す。
 ANSWER が `quit' なら C-g で抜ける。CLOSED が non-nil なら、選んでいる間に

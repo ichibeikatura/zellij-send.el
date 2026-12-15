@@ -812,9 +812,12 @@ OPEN（末尾のトークンが書きかけ）なら空白を足さずに聞く�
      (t (concat name " " args " ")))))
 
 (defconst zellij-send--slash-picker-hint-regexp
-  "\\`[[:space:]]*Enter to set as default · .*Esc to cancel[[:space:]]*\\'"
+  (concat "\\`[[:space:]]*\\(?:Enter to set as default · .*Esc to cancel"
+          "\\|.*enter to save · esc to cancel\\)[[:space:]]*\\'")
   "`/model' の選択画面の最下行（操作のヒント）に一致する正規表現。
-AskUserQuestion のヒント行（`Enter to select · …'）には当たらない。")
+前半が v2.1.322、後半が v2.1.347 の形。後半は幅が足りないと頭の項が落ちるので、
+末尾の 2 項だけを見る。AskUserQuestion のヒント行（`… to select · …'）には
+当たらない。")
 
 (defconst zellij-send--slash-picker-option-regexp
   "\\`[[:space:]]*\\(❯[[:space:]]+\\)?\\([1-9]\\)\\.[[:space:]]+\\(.*?\\)\\(?:[[:space:]]\\{2,\\}\\(.*?\\)\\)?[[:space:]]*\\'"
@@ -840,6 +843,16 @@ test/fixtures/slash-picker-model.txt）:
      ● High effort ←/→ to adjust
      Enter to set as default · s to use this session only · Esc to cancel
 
+2026-12-15 実測（Claude Code v2.1.347 / zellij 0.46.1。
+test/fixtures/slash-picker-model347*.txt）: 変わったのはヒント行だけで、
+選択肢の形は同じ:
+
+  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel
+
+使用中のモデルが `More models' の中にあるときは 6 番目として並ぶ。狭いペイン
+では説明が折り返して縦に伸びるので、行数で切らず見出しから読む。幅を縮めた
+直後の 1 回は行どうしがくっついて選択肢が欠けることがある（開き直せば直る）。
+
 選択画面は入力枠の代わりに画面の一番下に出る。**ヒント行が最後の非空行で
 あるときだけ**選択画面と読む——閉じた後の画面や本文に同じ文が残っていても、
 数字キーを入力欄に打たないため。"
@@ -850,7 +863,12 @@ test/fixtures/slash-picker-model.txt）:
                  (string-match-p zellij-send--slash-picker-hint-regexp
                                  (nth last lines)))
         (let (options)
-          (dolist (line (seq-subseq lines (max 0 (- last 15)) last))
+          (dolist (line (seq-subseq
+                         lines
+                         (or (zellij-send--askq-last-index
+                              (seq-take lines last) "Select model")
+                             (max 0 (- last 15)))
+                         last))
             (when (string-match zellij-send--slash-picker-option-regexp line)
               (let* ((label (match-string 3 line))
                      (current (string-suffix-p "✔" label)))

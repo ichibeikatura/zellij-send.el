@@ -1,0 +1,65 @@
+#fixture: name=slash-picker-model347-more
+#fixture: captured=2026-12-15T15:08:22+0900
+#fixture: zellij=zellij 0.46.1
+#fixture: agent=claude 2.1.347 (Claude Code)
+#fixture: panes-header=TAB_ID  TAB_POS  TAB_NAME  PANE_ID  TYPE  TITLE  COMMAND  CWD  FOCUSED  FLOATING  EXITED  X  Y  ROWS  COLS
+#fixture: pane=0  0  Tab #1  terminal_1  terminal  claude --model claude-opus-4-6  claude --model claude-opus-4-6  /private/tmp/claude-501/s/098535884181/scratchpad/w1  true  false  false  0  1  58  160
+#fixture: note=/model の選択画面。使用中のモデルが More models の中にある
+
+ ▐▛███▛█   Claude Code v2.1.347
+▝▜██████▀  Opus 4.6 with medium effort · Claude Pro
+ ▝▝   ▝▝   /private/tmp/claude-501/s/098535884181/scratchpad/w1
+
+⚠ Your login expires in 2 days · run /login to renew
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Select model
+  Your pick is the default for new sessions. For other models, use --model.
+
+    1.  Default (recommended)  Opus 5.5 · For complex work and everyday tasks
+    2.  Opus 5.5               For complex work and everyday tasks
+    3.  Sonnet 5.5             Most efficient for simpler tasks
+    4.  Fable 5.2              For your toughest challenges
+    5.  Haiku 5.5              Fastest for quick answers
+  ❯ 6.  Opus 4.6 ✔             For complex work and everyday tasks
+    ▸   More models
+
+  ◐ Medium effort ←/→ to adjust
+
+  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel
