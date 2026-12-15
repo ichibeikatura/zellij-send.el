@@ -2589,6 +2589,271 @@ C-u で捨てたものは戻らない。"
                                :status)
                     'prompt))))))
 
+;;; 閉じる前の作業ログ（zellij-send-quit）
+
+(ert-deftest zellij-send-test-log-state ()
+  "作業ログの後に何か送ったかを、送信・キー透過・フックから覚える。"
+  (zellij-send-test--with-draft-board "⏺ 本文\n❯ "
+    (cl-letf (((symbol-function 'zellij-send--zellij-async) #'ignore))
+      (setq zellij-send--log-state 'unused)
+      ;; 選択肢の画面への数字・Enter は作業の依頼ではない
+      (setq-local zellij-send--last-content "❯ 1. Yes, I trust this folder\n  2. No")
+      (zellij-send--send "test00" "1")
+      (zellij-send--keys-send '(13))
+      (should (eq zellij-send--log-state 'unused))
+      ;; 矢印や文字だけでは何も確定しない
+      (setq-local zellij-send--last-content "⏺ 本文\n❯ ")
+      (zellij-send--keys-send '(27 91 65))
+      (should (eq zellij-send--log-state 'unused))
+      (zellij-send--keys-send '(13))
+      (should (eq zellij-send--log-state 'sent))
+      ;; 選択肢の無い画面への数字と、普通の文は送信
+      (dolist (text '("1" "直して"))
+        (setq zellij-send--log-state 'unused)
+        (zellij-send--send "test00" text)
+        (should (eq zellij-send--log-state 'sent)))
+      ;; 依頼そのもののフックは送信と数えない。次の入力からは数える
+      (let ((request (zellij-send--request-log)))
+        (should (eq zellij-send--log-state request))
+        (zellij-send--log-note-hook "UserPromptSubmit")
+        (zellij-send--log-note-hook "PostToolUse")
+        (should (eq zellij-send--log-state request))
+        (zellij-send--log-note-hook "UserPromptSubmit")
+        (should (eq zellij-send--log-state 'sent)))
+      ;; 依頼のフックが来ないままターンが終わったら、次の入力を取り違えない
+      (zellij-send--request-log)
+      (zellij-send--log-note-hook "Stop")
+      (zellij-send--log-note-hook "UserPromptSubmit")
+      (should (eq zellij-send--log-state 'sent)))))
+
+(ert-deftest zellij-send-test-request-log ()
+  "`C-u s' と終了は同じ依頼を送り、書き先は依頼した時点の日付で決める。"
+  (let* ((dir (make-temp-file "zjs-log" t))
+         (zellij-send-progress-log-file "worklog-%Y-%m-%d.md")
+         sent done)
+    (unwind-protect
+        (zellij-send-test--with-draft-board nil
+          (setq default-directory (file-name-as-directory dir))
+          (cl-letf (((symbol-function 'zellij-send--send)
+                     (lambda (_session text &optional cb)
+                       (setq sent text done cb)))
+                    ((symbol-function 'message) #'ignore))
+            (let* ((name (format-time-string zellij-send-progress-log-file))
+                   (path (expand-file-name name dir))
+                   (request (zellij-send--request-log)))
+              (should (equal sent (zellij-send--progress-request "CLAUDE.md" name)))
+              (should (equal (plist-get request :path) path))
+              (should-not (zellij-send--log-written-p request))
+              (write-region "ログ" nil path nil 'silent)
+              (should (zellij-send--log-written-p request))
+              ;; 既にあるファイルは、足されるまで書いたとみなさない
+              (let ((again (progn (zellij-send-save-progress t)
+                                  zellij-send--log-state)))
+                (should (equal sent (zellij-send--progress-request "CLAUDE.md" name)))
+                (should-not (zellij-send--log-written-p again))
+                (write-region "続き" nil path t 'silent)
+                (should (zellij-send--log-written-p again)))
+              ;; 送れなければ、書かせていない扱いに戻す
+              (zellij-send--request-log)
+              (funcall done nil)
+              (should (eq zellij-send--log-state 'sent)))))
+      (delete-directory dir t))))
+
+(ert-deftest zellij-send-test-quit-log-plan ()
+  "ログを省くのは、送っていないと分かっているときと、エージェントでないとき。"
+  (zellij-send-test--with-draft-board nil
+    (dolist (case '((nil . :write) (sent . :write) (unused . :skip)
+                    ((:path "/nonexistent" :stamp nil) . :write)))
+      (setq zellij-send--log-state (car case))
+      (should (eq (car (zellij-send--quit-log-plan)) (cdr case))))
+    (cl-letf (((symbol-function 'zellij-send--log-written-p) #'consp))
+      (setq zellij-send--log-state '(:path "/x" :stamp nil))
+      (should (eq (car (zellij-send--quit-log-plan)) :skip)))
+    (setq zellij-send--log-state 'sent)
+    (dolist (command '("zsh" nil))
+      (setq-local zellij-send--command command)
+      (should (eq (car (zellij-send--quit-log-plan)) :skip)))))
+
+(ert-deftest zellij-send-test-quit-confirm-text ()
+  "確認文に、画面が変わってからの時間と、ログを書くかどうかを出す。"
+  (let ((text (zellij-send--quit-confirm-text "a00" 1000 1042 '(:write))))
+    (should (string-match-p "\\[a00\\].*42 秒.*作業ログを書かせてから" text)))
+  (should (string-match-p
+           "2 時間 5 分.*まだ何も送っていないので、作業ログは書かせません"
+           (zellij-send--quit-confirm-text
+            "a00" 0 7500 '(:skip "まだ何も送っていないので"))))
+  (should (string-match-p "不明" (zellij-send--quit-confirm-text "a00" nil 0 '(:write)))))
+
+(ert-deftest zellij-send-test-quit-verdict ()
+  "ログが更新され、手が空いたときだけ閉じる。"
+  (cl-flet ((v (&rest args) (car (apply #'zellij-send--quit-verdict args))))
+    ;; STATUS WRITTEN SAME DRAFTED EXPIRED
+    (should (eq (v 'idle t t nil nil) :ok))
+    (should (eq (v 'idle t t nil t) :ok))
+    (should (eq (v 'working t t nil nil) :wait))
+    (should (eq (v 'idle nil t nil nil) :wait))
+    (should (eq (v 'working t t nil t) :failed))
+    (should (eq (v 'idle nil t nil t) :failed))
+    (should (eq (v 'prompt t t nil nil) :failed))
+    (should (eq (v 'idle t nil nil nil) :failed))
+    (should (eq (v 'idle t t t nil) :failed))))
+
+(defmacro zellij-send-test--with-quit (&rest body)
+  "zellij を呼ばずに `zellij-send-quit' を動かす黒板で BODY を実行する。
+BODY からは、依頼の完了を知らせる `sent'（(TEXT . CALLBACK) のリスト）、
+取り直した画面 `pane'、知らせた文 `said'、待っている続き `later'、
+確認文 `asked'、/exit を送ったか `quit' が見える。"
+  (declare (indent 0) (debug t))
+  `(let* ((dir (make-temp-file "zjs-quit" t))
+          (zellij-send-progress-log-file "worklog.md")
+          (idle "⏺ 終わりました\n❯ ") (pane idle)
+          sent said later asked quit)
+     (ignore asked quit later said)
+     (unwind-protect
+         (with-temp-buffer
+           (setq default-directory (file-name-as-directory dir))
+           (setq-local zellij-send--session "q00")
+           (setq-local zellij-send--command "claude")
+           (setq-local zellij-send--pane-id "terminal_1")
+           (setq-local zellij-send--last-content idle)
+           (setq-local zellij-send--last-change-time (- (float-time) 60))
+           (setq zellij-send--log-state 'sent)
+           (set-buffer-modified-p nil)
+           (cl-letf (((symbol-function 'yes-or-no-p)
+                      (lambda (text) (push text asked) t))
+                     ((symbol-function 'zellij-send--send)
+                      (lambda (_s text &optional cb) (push (cons text cb) sent)))
+                     ((symbol-function 'zellij-send--quit-now)
+                      (lambda (&rest args) (setq quit args)))
+                     ((symbol-function 'zellij-send--zellij-output-async)
+                      (lambda (_s _args cb) (funcall cb "")))
+                     ((symbol-function 'zellij-send--dump-screen-async)
+                      (lambda (_s cb &rest _) (funcall cb pane)))
+                     ((symbol-function 'zellij-send--op-later)
+                      (lambda (_op _delay fn &rest args)
+                        (setq later (lambda () (apply fn args)))))
+                     ((symbol-function 'message)
+                      (lambda (fmt &rest args)
+                        (setq said (and fmt (apply #'format fmt args))))))
+             ,@body))
+       (delete-directory dir t))))
+
+(ert-deftest zellij-send-test-quit-writes-log-first ()
+  "依頼 → ファイルの更新 → 手が空く、の順を待ってから /exit を送る。確認は 1 回。"
+  (zellij-send-test--with-quit
+    (zellij-send-quit)
+    (should (string-match-p "worklog\\.md に書いて" (caar sent)))
+    (should-not quit)
+    (funcall (cdar sent) t)
+    (funcall later)
+    (should-not quit)
+    ;; 書いた後も、まだ動いていれば待つ
+    (write-region "ログ" nil (expand-file-name "worklog.md") nil 'silent)
+    (setq-local zellij-send--last-content "✳ Concocting… (7s · ↓ 92 tokens)")
+    (funcall later)
+    (should-not quit)
+    ;; 受け取った画面が空いていても、取り直した画面が動いていれば待つ
+    (setq-local zellij-send--last-content idle)
+    (setq pane "✳ Concocting… (7s · ↓ 92 tokens)")
+    (funcall later)
+    (should-not quit)
+    (setq pane idle)
+    (funcall later)
+    (should (equal quit (list "q00" "terminal_1" (current-buffer))))
+    (should (= (length asked) 1))
+    (should (= (length sent) 1))
+    (should-not (zellij-send--op-current))))
+
+(ert-deftest zellij-send-test-quit-without-log ()
+  "送っていないセッションと C-u は、依頼を送らずに閉じる。"
+  (zellij-send-test--with-quit
+    (setq zellij-send--log-state 'unused)
+    (zellij-send-quit)
+    (should quit)
+    (should-not sent))
+  ;; C-u は作業中でも、ログを待っている途中でも閉じる
+  (zellij-send-test--with-quit
+    (zellij-send-quit)
+    (setq-local zellij-send--last-content "✳ Concocting… (7s · ↓ 92 tokens)")
+    (zellij-send-quit t)
+    (should quit)
+    (should (= (length sent) 1))
+    (should-not (zellij-send--op-current))
+    (should (string-match-p "書かせません" (car asked)))))
+
+(ert-deftest zellij-send-test-quit-refuses ()
+  "閉じられないときは何も送らず、C-u Q を案内する。"
+  ;; 始めた時点で作業中・選択待ち: 確認も出さない
+  (dolist (screen (list "✳ Concocting… (7s · ↓ 92 tokens)"
+                        zellij-send-test--askq-single))
+    (zellij-send-test--with-quit
+      (setq-local zellij-send--last-content screen)
+      (should (string-match-p
+               "C-u Q ならログなしで閉じる"
+               (cadr (should-error (zellij-send-quit) :type 'user-error))))
+      (should-not asked)))
+  ;; /exit を送って終わるのを待っている途中。過ぎればまた閉じられる
+  (zellij-send-test--with-quit
+    (setq zellij-send--quitting-until (+ (float-time) 10))
+    (should-error (zellij-send-quit) :type 'user-error)
+    (setq zellij-send--quitting-until (- (float-time) 1))
+    (zellij-send-quit)
+    (should sent))
+  ;; 受け取った画面が古く、取り直すと選択待ち・取得失敗だった
+  (dolist (screen (list zellij-send-test--askq-single nil))
+    (zellij-send-test--with-quit
+      (setq pane screen)
+      (zellij-send-quit)
+      (should-not (or sent quit (zellij-send--op-current)))
+      (should (string-match-p "C-u Q ならログなしで閉じる" said)))))
+
+(ert-deftest zellij-send-test-quit-gives-up ()
+  "送信の失敗・時間切れ・途中の選択待ち・割り込みでは閉じずに知らせる。"
+  (dolist (case `(("送れませんでした" . nil)
+                  ("書き終わりませんでした"
+                   . ,(lambda () (zellij-send--op-put zellij-send--op :deadline 0)))
+                  ("選択待ちになりました"
+                   . ,(lambda () (setq-local zellij-send--last-content
+                                             zellij-send-test--askq-single)))
+                  ("別の入力" . ,(lambda () (setq zellij-send--log-state 'sent)))
+                  ("下書き" . ,(lambda () (insert "書きかけ")))))
+    (zellij-send-test--with-quit
+      (zellij-send-quit)
+      (if (null (cdr case))
+          (funcall (cdar sent) nil)
+        (funcall (cdar sent) t)
+        (funcall (cdr case))
+        (funcall later))
+      (should-not quit)
+      (should-not (zellij-send--op-current))
+      (should (string-match-p (car case) said))
+      (should (string-match-p "C-u Q ならログなしで閉じる" said)))))
+
+(ert-deftest zellij-send-test-quit-exited-agent ()
+  "エージェントがもう終了していれば、依頼を送らずに削除する。"
+  (zellij-send-test--with-quit
+    (let (deleted)
+      (cl-letf (((symbol-function 'zellij-send--parse-pane-exited)
+                 (lambda (&rest _) t))
+                ((symbol-function 'zellij-send--force-delete-session)
+                 (lambda (session &rest _) (setq deleted session))))
+        (zellij-send-quit)
+        (should (equal deleted "q00"))
+        (should-not (or sent quit))))))
+
+(ert-deftest zellij-send-test-dashboard-kill-session-arg ()
+  "ダッシュボードの Q は、C-u をそのまま本体に渡す。"
+  (let (got)
+    (cl-letf (((symbol-function 'zellij-send-dashboard--buffer-at-point)
+               #'current-buffer)
+              ((symbol-function 'zellij-send-quit)
+               (lambda (&optional arg) (push arg got))))
+      (let ((current-prefix-arg nil))
+        (call-interactively #'zellij-send-dashboard-kill-session))
+      (let ((current-prefix-arg '(4)))
+        (call-interactively #'zellij-send-dashboard-kill-session)))
+    (should (equal got '((4) nil)))))
+
 ;;; 単独の小さい修正（2026-10-19）
 
 (ert-deftest zellij-send-test-assert-session ()

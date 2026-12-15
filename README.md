@@ -152,7 +152,7 @@ Inside `*ai-session-name*`:
 | `/` | Pick a slash command from the minibuffer and send it (`/compact`, `/clear`, …) |
 | `s` | Ask the agent to fold decisions into `CLAUDE.md` etc. (`C-u s`: a work log in a separate file) |
 | `+` | Add another agent in the same directory                                        |
-| `q` | Delete session: remove the zellij session and close buffer (asks confirmation) |
+| `q` | Delete session: have the agent write its work log, then remove the zellij session and close the buffer (asks confirmation; `C-u q`: no log, right away) |
 
 ### Recording progress (`s`)
 
@@ -287,7 +287,7 @@ While on, the arrow keys, `RET`, `SPC`, `TAB`, `ESC`, `DEL` and ordinary charact
 | `l`     | Open that session's log                    |
 | `i`     | Interrupt what the session is doing (Esc)  |
 | `c`     | Send `/compact`                            |
-| `Q`     | End the session (same as `C-c C-a q`)      |
+| `Q`     | Have the agent write its work log, then end the session (`C-u Q`: no log, right away; same as `C-c C-a q`) |
 | `g`     | Refresh now (`revert-buffer`)              |
 | `G`     | Connect to any zellij session not yet listed |
 | `?`     | Show the key list                          |
@@ -298,7 +298,11 @@ A session counts as **working** when a spinner line is present **or** the screen
 
 The title in the 状況 column comes from the transcript reported by the [state hook](#3-state-hook-optional-makes-the-dashboards-state-reliable) or the one you picked with `M-x zellij-send-select-transcript`. Sessions with neither show the last line of the screen.
 
-`Q` asks for confirmation, sends `/exit`, waits for the agent to exit and deletes the zellij session; it force-deletes if the agent has not exited within `zellij-send-quit-timeout` seconds (default 10).
+`Q` asks once, has the agent write the same work log as `C-u s`, then sends `/exit`, waits for the agent to exit and deletes the zellij session. It force-deletes if the agent has not exited within `zellij-send-quit-timeout` seconds (default 10) of `/exit`.
+
+- **The log is skipped** when nothing was sent since the last one, when Emacs created the session and nothing was ever sent, and when the pane is not a known agent (a shell, say). The confirmation tells you which. Prompts typed in a terminal or on a phone only count with the [state hook](#3-state-hook-optional-makes-the-dashboards-state-reliable) installed.
+- **The session is kept open**, with a message saying why, when it is working or waiting for a choice, when the request cannot be sent, when the log takes longer than `zellij-send-quit-log-timeout` seconds (default 180), when the agent asks for a permission or a choice on the way, and when you send something else or start a draft meanwhile.
+- **`C-u Q`** (`C-c C-a C-u q` in the blackboard) closes without a log, whatever the state, even while a log is being waited for. To just call the closing off, use `M-x zellij-send-abort`.
 
 ### Remote Control
 

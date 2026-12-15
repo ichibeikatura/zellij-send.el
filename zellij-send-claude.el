@@ -369,6 +369,7 @@ _LATER は将来のスクリプトが足す引数の受け皿。フックのス�
         (when state
           (setq zellij-send--hook-state state
                 zellij-send--hook-state-time (float-time)))
+        (zellij-send--log-note-hook event)
         ;; /clear で会話が替わると transcript も替わるので、毎回取り直す
         (when (and (stringp transcript)
                    (string-suffix-p ".jsonl" transcript)
@@ -484,6 +485,30 @@ CLAUDE.md が肥大する構造だった）。更新として、重複は書き�
                     "作業の経過・やったことの時系列・TODO の消化記録は書かない。")
             file)))
 
+(defun zellij-send--request-log (&optional callback)
+  "カレントの黒板のエージェントに、作業ログを書くよう依頼する。
+書き先は `zellij-send-progress-log-file'。日付はいま（依頼した時点）のもので
+決め、書き上がるのが翌日になっても変えない。依頼した後は何も送っていない
+ことを `zellij-send--log-state' に記録し、その値を返す。
+送り終えたら CALLBACK に成功なら t、失敗なら nil を渡して呼ぶ（省略可）。"
+  (let* ((buf (current-buffer))
+         (file (format-time-string zellij-send-progress-log-file))
+         (path (expand-file-name file))
+         (request (list :path path
+                        :stamp (zellij-send--file-stamp path)
+                        :prompt t)))
+    (zellij-send--send
+     zellij-send--session
+     (zellij-send--progress-request (zellij-send--progress-file) file)
+     (lambda (ok)
+       (when (and (not ok) (buffer-live-p buf))
+         (with-current-buffer buf
+           (when (eq zellij-send--log-state request)
+             (setq zellij-send--log-state 'sent))))
+       (when callback (funcall callback ok))))
+    ;; `zellij-send--send' は自分の送信を `sent' と記録するので、その後に入れる
+    (setq zellij-send--log-state request)))
+
 (defun zellij-send-save-progress (&optional log)
   "決定事項を記録するよう依頼する。
 書かせる先はエージェントごとに変える（`zellij-send-agents' の `:progress-file'）。
@@ -492,16 +517,18 @@ CLAUDE.md が肥大する構造だった）。更新として、重複は書き�
 
 LOG（`\\[universal-argument]'）を付けると、その場の作業ログを
 `zellij-send-progress-log-file'（日付付き）に書かせる。CLAUDE.md 等には
-書かせない。"
+書かせない。セッションを閉じるときは `zellij-send-quit' が同じ依頼をする。"
   (interactive "P")
   (zellij-send--assert-session)
-  (let* ((file (zellij-send--progress-file))
-         (log-file (and log (format-time-string zellij-send-progress-log-file)))
-         (target (or log-file file)))
-    (zellij-send--send zellij-send--session
-                       (zellij-send--progress-request file log-file)
-                       (lambda (ok)
-                         (when ok (message "%s への記録を依頼しました" target))))))
+  (let* ((file (if log
+                   (format-time-string zellij-send-progress-log-file)
+                 (zellij-send--progress-file)))
+         (done (lambda (ok)
+                 (when ok (message "%s への記録を依頼しました" file)))))
+    (if log
+        (zellij-send--request-log done)
+      (zellij-send--send zellij-send--session
+                         (zellij-send--progress-request file) done))))
 
 ;;; スラッシュコマンド（Claude Code の /コマンド全部）
 

@@ -611,7 +611,8 @@ IF-CHANGED が non-nil なら、黒板に同じ表示形がもう映っていて
 (defun zellij-send-abort ()
   "この黒板のペインで走っている操作を止める。
 止められるのは、スラッシュコマンド一覧の取得（先読みを含む）・引数の確認・
-AskUserQuestion への回答。入力欄に打ちかけた文字は Ctrl+U で片付ける。
+AskUserQuestion への回答・閉じる前の作業ログ待ち（閉じるのをやめる。依頼は
+届いているのでログは書かれる）。入力欄に打ちかけた文字は Ctrl+U で片付ける。
 ペインで動いているエージェント自体を止めるのは `zellij-send-interrupt'。
 既存のキーの割り当てを変えないため、キーには割り当てていない（コマンド名で呼ぶ）。"
   (interactive)
@@ -786,30 +787,249 @@ DEADLINE（`float-time' の値）を過ぎたら `delete-session --force' に切
                         #'zellij-send--await-agent-exit
                         session pane-id main-buf deadline))))))))
 
-(defun zellij-send-quit ()
-  "Claude Code に /exit を送り、zellij セッションとバッファを削除する。
-エージェントが実際に終了するのを待ってから削除する。
+(defvar-local zellij-send--quitting-until nil
+  "/exit を送った後、終了処理が続いているとみなす時刻（`float-time'）。
+この間にもう一度 `zellij-send-quit' を呼ばれても、作業ログを依頼しない
+（2026-12-15 実測: 落ちる途中の Claude Code が依頼を受け取ってしまい、
+`zellij-send-quit-timeout' まで終わらずに強制削除になった）。")
+
+(defun zellij-send--quit-now (session pane-id main-buf)
+  "SESSION に /exit を送り、エージェントの終了を待って削除する。
+PANE-ID は送り先のペイン、MAIN-BUF は黒板。MAIN-BUF をカレントにして呼ぶ。
+待つのは `zellij-send-quit-timeout' まで（`zellij-send--await-agent-exit'）。"
+  (message "セッション [%s] を終了中..." session)
+  ;; 強制削除にかかる分だけ余裕を足す。削除に失敗して黒板が残ったら、
+  ;; その後はまた閉じ直せる
+  (setq zellij-send--quitting-until (+ (float-time) zellij-send-quit-timeout 5))
+  (zellij-send--send
+   session "/exit"
+   (lambda (ok)
+     (if ok
+         (zellij-send--await-agent-exit
+          session pane-id main-buf (+ (float-time) zellij-send-quit-timeout))
+       ;; /exit が送れないなら待っても終了しないので、すぐ強制削除する
+       (zellij-send--force-delete-session
+        session main-buf "/exit を送信できなかったため")))))
+
+;; 閉じる前の作業ログ。`quit' の操作（`zellij-send-op'）として進む:
+;;
+;;   --quit-begin    ペインを取り直して、打ち込んでよい画面かを確かめる
+;;   --quit-request  依頼を送る（要らなければ飛ばす）
+;;   --quit-poll     受け取った画面とログファイルを見て待つ（zellij は呼ばない）
+;;   --quit-recheck  ペインを取り直して、もう一度確かめる
+;;   --quit-now      /exit を送って削除する
+;;
+;; 打ち込む前に 2 回とも画面を取り直すのは、subscribe が止まっていると
+;; 受け取った画面が古いままになるため。選択肢の画面に本文 + Enter を送ると、
+;; 選択の確定になる。
+
+(defun zellij-send--quit-stop-message (session reason)
+  "SESSION を REASON のために閉じなかったことを伝える文面を返す。"
+  (format "[%s] を閉じませんでした: %s。C-u Q ならログなしで閉じる（黒板では C-c C-a C-u q）"
+          session reason))
+
+(defun zellij-send--quit-stop (op reason)
+  "OP（`quit'）をやめ、セッションを閉じずに REASON を知らせる。"
+  (let ((session (buffer-local-value 'zellij-send--session
+                                     (zellij-send-op-buffer op))))
+    (zellij-send--op-end op)
+    (message "%s" (zellij-send--quit-stop-message session reason))))
+
+(defun zellij-send--quit-log-plan ()
+  "カレントの黒板を閉じる前に作業ログを書かせるかを決める。
+書かせるなら (:write)、省くなら (:skip REASON)。
+
+エージェントと確定していないペイン（シェルなど）には書かせない。依頼文は
+日本語の文章なので、シェルに送るとコマンドとして実行される。"
+  (cond
+   ((not (zellij-send--agent-entry (zellij-send--agent-name)))
+    (list :skip "エージェントか分からないペインなので"))
+   ((eq zellij-send--log-state 'unused)
+    (list :skip "まだ何も送っていないので"))
+   ((zellij-send--log-written-p zellij-send--log-state)
+    (list :skip "最後に書かせてから何も送っていないので"))
+   (t (list :write))))
+
+(defun zellij-send--quit-confirm-text (session changed-at now plan)
+  "SESSION を閉じる確認の文面を返す。
+CHANGED-AT は画面が最後に変わった時刻（nil なら不明）、NOW は現在時刻。
+PLAN は `zellij-send--quit-log-plan' の値。"
+  (format "セッション [%s] を閉じますか? (%s。%s) "
+          session
+          (if (null changed-at)
+              "画面が最後に変わった時刻は不明"
+            (let ((s (floor (max 0 (- now changed-at)))))
+              (format "画面が最後に変わってから %s"
+                      (cond ((< s 60) (format "%d 秒" s))
+                            ((< s 3600) (format "%d 分" (/ s 60)))
+                            (t (format "%d 時間 %d 分"
+                                       (/ s 3600) (% (/ s 60) 60)))))))
+          (if (eq (car plan) :write)
+              "作業ログを書かせてから閉じます"
+            (format "%s、作業ログは書かせません" (cadr plan)))))
+
+(defun zellij-send--quit-screen-reason (screen)
+  "SCREEN（取り直したペインの画面）に打ち込めない理由を返す。打ち込めるなら nil。"
+  (cond ((null screen) "ペインの画面を取得できませんでした")
+        ((zellij-send--screen-prompt-p screen) "選択待ちです")
+        ((zellij-send--spinner-p screen) "作業中です")))
+
+(defun zellij-send--quit-drafted-p (op)
+  "OP を始めた後に、黒板に下書きが書かれていれば non-nil。"
+  (and (buffer-modified-p)
+       (/= (buffer-chars-modified-tick) (zellij-send--op-get op :tick))))
+
+(defun zellij-send--quit-verdict (status written same drafted expired)
+  "作業ログを待っている `quit' をどうするかを返す。
+STATUS は黒板の状態、WRITTEN はログファイルが更新されたか、SAME は依頼の後に
+何も送っていないか、DRAFTED は黒板に下書きが書かれたか、EXPIRED は上限を
+過ぎたか。返すのは (:ok)（閉じてよい）・(:wait)・(:failed REASON)。"
+  (cond ((not same) (list :failed "待っている間に別の入力が送られました"))
+        (drafted (list :failed "待っている間に黒板に下書きが書かれました"))
+        ((eq status 'prompt) (list :failed "作業ログの途中で選択待ちになりました"))
+        ((and written (not (eq status 'working))) (list :ok))
+        (expired
+         (list :failed (format "%.0f 秒待っても作業ログが書き終わりませんでした"
+                               zellij-send-quit-log-timeout)))
+        (t (list :wait))))
+
+(defun zellij-send--quit-begin (plan)
+  "カレントの黒板を PLAN（`zellij-send--quit-log-plan'）に従って閉じ始める。"
+  (let* ((session zellij-send--session)
+         (pane-id zellij-send--pane-id)
+         (main-buf (current-buffer))
+         (op (zellij-send--op-begin
+              main-buf 'quit
+              :state (list :tick (buffer-chars-modified-tick))))
+         (check (lambda ()
+                  (zellij-send--op-dump
+                   op (lambda (screen)
+                        (let ((reason (zellij-send--quit-screen-reason screen)))
+                          (cond (reason (zellij-send--quit-stop op reason))
+                                ((eq (car plan) :write)
+                                 (zellij-send--quit-request op))
+                                (t (zellij-send--quit-finish op)))))))))
+    (cond
+     ;; 確認に答えている間に先読みなどが始まった
+     ((null op)
+      (user-error "%s" (zellij-send--quit-stop-message
+                        session (zellij-send--op-busy-message))))
+     ((null pane-id) (funcall check))
+     (t
+      ;; エージェントがもう終了しているペインに依頼しても、誰も書かない
+      (zellij-send--zellij-output-async
+       session '("action" "list-panes" "--all")
+       (zellij-send--op-callback
+        op (lambda (out)
+             (if (eq (zellij-send--parse-pane-exited out pane-id) t)
+                 (progn
+                   (zellij-send--op-end op)
+                   (zellij-send--force-delete-session
+                    session main-buf "エージェントは終了済み"))
+               (funcall check)))))))))
+
+(defun zellij-send--quit-request (op)
+  "OP の黒板のエージェントに作業ログを依頼し、書き終わるのを待ち始める。"
+  (let ((timeout zellij-send-quit-log-timeout))
+    ;; 前のターンの「待機」が残っていると、依頼の UserPromptSubmit が
+    ;; 届かなかったときに、書いている途中を待機と読む
+    (zellij-send--hook-clear)
+    (zellij-send--op-put op :deadline (+ (float-time) timeout))
+    (setf (zellij-send-op-deadline op)
+          (max (zellij-send-op-deadline op) (+ (float-time) timeout 60)))
+    (message "[%s] に作業ログを書かせています（%.0f 秒まで待ちます）..."
+             zellij-send--session timeout)
+    (zellij-send--op-put
+     op :request
+     (zellij-send--request-log
+      (zellij-send--op-callback
+       op (lambda (ok)
+            (if ok
+                (zellij-send--op-later op zellij-send-quit-poll-interval
+                                       #'zellij-send--quit-poll op)
+              (zellij-send--quit-stop op "作業ログの依頼を送れませんでした"))))))))
+
+(defun zellij-send--quit-poll (op)
+  "OP の作業ログが書き終わったかを見て、閉じるか、待つか、やめる。"
+  (let* ((now (float-time))
+         (request (zellij-send--op-get op :request))
+         (verdict (zellij-send--quit-verdict
+                   (zellij-send--session-status now)
+                   (zellij-send--log-written-p request)
+                   (eq zellij-send--log-state request)
+                   (zellij-send--quit-drafted-p op)
+                   (> now (zellij-send--op-get op :deadline)))))
+    (pcase (car verdict)
+      (:ok (zellij-send--quit-recheck op))
+      (:failed (zellij-send--quit-stop op (cadr verdict)))
+      (_ (zellij-send--op-later op zellij-send-quit-poll-interval
+                                #'zellij-send--quit-poll op)))))
+
+(defun zellij-send--quit-recheck (op)
+  "OP のペインを取り直し、本当に手が空いていれば閉じる。"
+  (zellij-send--op-dump
+   op (lambda (screen)
+        (let ((reason (zellij-send--quit-screen-reason screen)))
+          (cond
+           ((null reason) (zellij-send--quit-finish op))
+           ;; 受け取った画面が遅れているだけなら、もう少し待つ
+           ((and screen (zellij-send--spinner-p screen)
+                 (not (zellij-send--screen-prompt-p screen))
+                 (< (float-time) (zellij-send--op-get op :deadline)))
+            (zellij-send--op-later op zellij-send-quit-poll-interval
+                                   #'zellij-send--quit-poll op))
+           (t (zellij-send--quit-stop op reason)))))))
+
+(defun zellij-send--quit-finish (op)
+  "OP を終え、その黒板のセッションを閉じる。下書きが書かれていたら閉じない。"
+  (if (zellij-send--quit-drafted-p op)
+      (zellij-send--quit-stop op "待っている間に黒板に下書きが書かれました")
+    (zellij-send--op-end op)
+    (zellij-send--quit-now zellij-send--session zellij-send--pane-id
+                           (current-buffer))))
+
+(defun zellij-send-quit (&optional no-log)
+  "作業ログを書かせてから /exit を送り、zellij セッションとバッファを削除する。
+
+ログは `zellij-send-save-progress' に LOG を付けたときと同じ依頼で書かせ、
+ファイルが更新されて手が空くまで `zellij-send-quit-log-timeout' 秒を上限に待つ。
+前のログの後に何も送っていなければ省く（`zellij-send--quit-log-plan'）。
+作業中・選択待ち・送信の失敗・時間切れなら、閉じずに知らせる。
+待つのをやめるには `zellij-send-abort'。
+
+NO-LOG（`\\[universal-argument]'）付きならログを書かせず、状態も問わずに閉じる。
+
+/exit の後は、エージェントが実際に終了するのを待ってから削除する。
 `zellij-send-quit-timeout' を超えたら待つのをやめて強制削除する。
 固定待ちにすると、ツール実行中で /exit が入力欄に入っただけのセッションを
 根拠のない待ち時間で強制削除してしまう。"
-  (interactive)
+  (interactive "P")
   (zellij-send--assert-session)
-  (let ((session zellij-send--session)
-        (pane-id zellij-send--pane-id)
-        (main-buf (current-buffer)))
-    (unless (yes-or-no-p
-             (format "セッション [%s] を削除しますか? (zellij セッションも消えます) " session))
+  (let* ((session zellij-send--session)
+         (now (float-time))
+         (plan (if no-log
+                   (list :skip "C-u を付けたので")
+                 (zellij-send--quit-log-plan)))
+         (reason (unless no-log
+                   (or (and zellij-send--quitting-until
+                            (< now zellij-send--quitting-until)
+                            "もう終了処理の途中です")
+                       (zellij-send--op-busy-message)
+                       (pcase (zellij-send--session-status now)
+                         ('prompt "選択待ちです")
+                         ('working "作業中です"))))))
+    (when reason
+      (user-error "%s" (zellij-send--quit-stop-message session reason)))
+    (unless (yes-or-no-p (zellij-send--quit-confirm-text
+                          session zellij-send--last-change-time now plan))
       (user-error "キャンセルしました"))
-    (message "セッション [%s] を終了中..." session)
-    (zellij-send--send
-     session "/exit"
-     (lambda (ok)
-       (if ok
-           (zellij-send--await-agent-exit
-            session pane-id main-buf (+ (float-time) zellij-send-quit-timeout))
-         ;; /exit が送れないなら待っても終了しないので、すぐ強制削除する
-         (zellij-send--force-delete-session
-          session main-buf "/exit を送信できなかったため"))))))
+    (if (not no-log)
+        (zellij-send--quit-begin plan)
+      ;; ログを待っている途中なら、待つのをやめて今すぐ閉じる
+      (let ((op (zellij-send--op-current)))
+        (when (and op (eq (zellij-send-op-kind op) 'quit))
+          (zellij-send--op-end op)))
+      (zellij-send--quit-now session zellij-send--pane-id (current-buffer)))))
 
 (defun zellij-send--log-rotated-file (file)
   "出力ログ FILE を Stop フックが退避した先の名前を返す。
@@ -998,7 +1218,7 @@ claude のログが開けてしまい、自分の出力だと誤解する（astr
     ("/" "スラッシュコマンド (/…)" zellij-send-slash-command)
     ("s" "作業を記録"              zellij-send-save-progress)
     ("+" "エージェントを増やす（同じ場所にもう1体）" zellij-send-add-agent)
-    ("q" "終了（セッション削除）"  zellij-send-quit)]])
+    ("q" "終了（ログを書かせて削除。C-u で即）" zellij-send-quit)]])
 
 ;;; メジャーモード
 
@@ -1438,7 +1658,8 @@ DIR が無いディレクトリなら、黒板もセッションも作らずに 
          (buf (zellij-send--get-or-create-buffer session)))
     (with-current-buffer buf
       (setq-local default-directory (file-name-as-directory dir))
-      (setq-local zellij-send--command command))
+      (setq-local zellij-send--command command)
+      (setq zellij-send--log-state 'unused))
     ;; ペインを作る前に大きさを決める。あとから作るペインはセッションの
     ;; 大きさを継承する
     (zellij-send--create-session

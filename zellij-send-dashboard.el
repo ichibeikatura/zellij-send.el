@@ -715,15 +715,15 @@ ARG（\\[universal-argument]）付きなら Claude Code でも画面を取得す
   (with-current-buffer (zellij-send-dashboard--buffer-at-point)
     (zellij-send-compact)))
 
-(defun zellij-send-dashboard-kill-session ()
-  "カーソル行のセッションを終了する（確認あり）。
-黒板バッファの `C-c C-a q'（`zellij-send-quit'）と同じ処理。状態は問わない。
-かつては待機中のセッションしか終了させなかったが、一覧の状態表示は
-画面の変化から推し量ったもので数秒ずれる。終了させたいときには作業は
-もう止まっているので、待機中の判定で拒むと止められないだけだった。"
-  (interactive)
+(defun zellij-send-dashboard-kill-session (&optional no-log)
+  "カーソル行のセッションを、作業ログを書かせてから終了する（確認あり）。
+黒板バッファの `C-c C-a q'（`zellij-send-quit'）と同じ処理で、作業中・
+選択待ちなら閉じずに知らせる。NO-LOG（`\\[universal-argument]'）付きなら、
+ログを書かせず状態も問わずに閉じる（一覧の状態表示は画面の変化から
+推し量ったもので数秒ずれるので、止められなくならないための逃げ道）。"
+  (interactive "P")
   (with-current-buffer (zellij-send-dashboard--buffer-at-point)
-    (zellij-send-quit)))
+    (zellij-send-quit no-log)))
 
 (defun zellij-send-dashboard-open-log (&optional previous)
   "カーソル行のセッションの出力ログを開く。
@@ -779,7 +779,7 @@ PREVIOUS（`\\[universal-argument]'）付きなら退避した以前のログを
     ("a"   zellij-send-dashboard-show-response      "会話履歴を表示する（C-u で画面を取得）")
     ("?"   zellij-send-dashboard-help               "このキー一覧を出す")
     ("終了")
-    ("Q"   zellij-send-dashboard-kill-session       "セッションを終了する（C-c C-a q と同じ）"))
+    ("Q"   zellij-send-dashboard-kill-session       "作業ログを書かせてから終了する（C-u でログなし・すぐ）"))
   "ヘルプ（`zellij-send-dashboard-help'）に出すキー一覧。
 要素は (KEY COMMAND DESC)、または見出しだけの (TITLE)。
 COMMAND はキーマップとの食い違いを検査するために持つ

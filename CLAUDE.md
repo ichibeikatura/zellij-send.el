@@ -101,6 +101,9 @@ Emacs から detached な zellij セッションで動く AI エージェント�
 エージェントが `/exit` で落ちてもペインは `EXITED=true` で残り、セッションは消えない。
 終了は `list-panes --all` の EXITED 列で見て `delete-session --force` で消す
 （`zellij-send--await-agent-exit`）。判定できないときに t を返さない。
+`zellij-send-quit` は既定で作業ログを書かせてから閉じ、確かめられないときは**閉じずに知らせる**
+（時間切れでも強制削除に進まない）。無条件に閉じるのは `C-u` だけ。「最後のログの後に何か
+送ったか」（`zellij-send--log-state`）は、迷ったら「送った」側に倒す。
 
 ### 画面から取れないもの
 alt-screen の TUI にはスクロールバックが無く（`dump-screen --full` も効かない）、

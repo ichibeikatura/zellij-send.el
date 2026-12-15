@@ -306,8 +306,15 @@ detach が効かなくてもこの時間で必ずプロセスを殺す。"
   :type 'number
   :group 'zellij-send)
 
+(defcustom zellij-send-quit-log-timeout 180.0
+  "`zellij-send-quit' が、閉じる前に書かせた作業ログを待つ上限（秒）。
+これを超えたら閉じずに知らせる（`zellij-send-quit-timeout' と違い、
+強制削除には進まない。ログを書き終えていないセッションを消さないため）。"
+  :type 'number
+  :group 'zellij-send)
+
 (defcustom zellij-send-quit-poll-interval 0.5
-  "`zellij-send-quit' がセッションの消滅を確認する間隔（秒）。"
+  "`zellij-send-quit' が作業ログの完成とセッションの消滅を確認する間隔（秒）。"
   :type 'number
   :group 'zellij-send)
 
@@ -566,6 +573,64 @@ stderr 側のパイプが読み終わる前に sentinel が走ることがあり
 
 ;;; 送信
 
+;; 閉じる前に作業ログを書かせるか（`zellij-send-quit'）を決めるための記録。
+;; 迷ったら「送った」側に倒す。余分に書かせても待ち時間が延びるだけだが、
+;; 逆に倒すと記録の無いままセッションを消してしまう。
+;;
+;; Emacs から送った分は `zellij-send--send' が、ターミナルやスマホから送った分は
+;; UserPromptSubmit フックが記録する（`zellij-send--log-note-hook'）。フックが
+;; 未設定だと後者は分からない。
+
+(defvar-local zellij-send--log-state nil
+  "この黒板で、最後の作業ログの後に何か送ったか。
+nil        分からない（既にあるセッションに接続した）
+`unused'   Emacs が作ってから一度も送っていない
+`sent'     作業ログに書かせていない送信がある
+\(:path PATH :stamp STAMP :prompt FLAG)
+           作業ログを依頼した後は何も送っていない。PATH は書き先、STAMP は
+           依頼した時点のファイルの印（`zellij-send--file-stamp'）。FLAG は、
+           依頼そのものの UserPromptSubmit フックがまだ届いていないこと
+           （`zellij-send--request-log' が作る）")
+
+(defun zellij-send--file-stamp (path)
+  "PATH の更新を見分ける印（更新時刻と大きさ）を返す。ファイルが無ければ nil。"
+  (when-let* ((attrs (file-attributes path)))
+    (list (file-attribute-modification-time attrs)
+          (file-attribute-size attrs))))
+
+(defun zellij-send--log-written-p (state)
+  "STATE（`zellij-send--log-state' の値）の依頼の後にログが更新されていれば non-nil。
+同じディレクトリのエージェントは同じファイルに書くので、別のエージェントの
+書き込みでも non-nil になる。終わったかどうかは状態と併せて見ること。"
+  (when (consp state)
+    (let ((stamp (zellij-send--file-stamp (plist-get state :path))))
+      (and stamp (not (equal stamp (plist-get state :stamp)))))))
+
+(defun zellij-send--log-note-sent (choice)
+  "カレントの黒板のペインに何か送ったことを記録する。
+CHOICE が non-nil なら選択肢への答えかもしれない入力で、選択肢の画面が
+出ていれば記録しない（作業の依頼ではないため）。"
+  (unless (and choice
+               (zellij-send--detect-prompt (or (zellij-send--last-screen) "")))
+    (setq zellij-send--log-state 'sent)))
+
+(defun zellij-send--log-note-hook (event)
+  "カレントの黒板に届いたフックの EVENT を `zellij-send--log-state' に反映する。"
+  (let ((requested (consp zellij-send--log-state)))
+    (pcase event
+      ("UserPromptSubmit"
+       (if (and requested (plist-get zellij-send--log-state :prompt))
+           ;; 作業ログの依頼そのもの。`plist-put' は既にあるキーならその場で
+           ;; 書き換えるので、待っている側（`zellij-send--quit-poll'）が持つ値と
+           ;; `eq' のまま
+           (plist-put zellij-send--log-state :prompt nil)
+         (setq zellij-send--log-state 'sent)))
+      ;; 作業中に送った依頼はフックを出さずに取り込まれることがある。印を残すと、
+      ;; 後でターミナルから送った別の入力を依頼と取り違える
+      ((or "Stop" "StopFailure")
+       (when requested
+         (plist-put zellij-send--log-state :prompt nil))))))
+
 (defun zellij-send--process-environment ()
   "zellij を起動するための `process-environment' を返す。
 TERM を `zellij-send-term' に差し替える（Emacs 既定の TERM=dumb が
@@ -646,6 +711,8 @@ pane-id 不明なら nil（focused pane への送信になる）。"
 `paste' は受け手が bracketed paste を有効にしている時だけマーカーで
 包むので、対応していないペインへ送っても余計な文字は現れない。"
   (let ((pane-args (zellij-send--pane-args)))
+    ;; 数字だけなら選択肢への答えかもしれない
+    (zellij-send--log-note-sent (string-match-p "\\`[0-9]+\\'" text))
     (zellij-send--zellij-async
      (append (list "--session" session "action" "paste")
              pane-args (list "--" text))
@@ -1076,7 +1143,7 @@ subscribe が記録した `zellij-send--last-content' を優先する（更新�
 (cl-defstruct (zellij-send-op (:constructor zellij-send--op-make)
                               (:copier nil))
   "黒板のペインに対して非同期に進む 1 つの操作。"
-  kind          ; `slash-collect' / `slash-arg' / `slash-picker' / `askq'
+  kind          ; `slash-collect' / `slash-arg' / `slash-picker' / `askq' / `quit'
   buffer        ; 黒板バッファ
   started-at    ; 始めた時刻
   deadline      ; これを過ぎたら無効とみなす
@@ -1088,18 +1155,21 @@ subscribe が記録した `zellij-send--last-content' を優先する（更新�
   "この黒板のペインで走っている操作（`zellij-send-op'）。無ければ nil。")
 
 (defconst zellij-send--op-lifetimes
-  '((slash-collect . 120) (slash-arg . 120) (slash-picker . 3600) (askq . 3600))
+  '((slash-collect . 120) (slash-arg . 120) (slash-picker . 3600) (askq . 3600)
+    (quit . 3600))
   "操作の種類 → 始めてから無効とみなすまでの秒数。
 コールバックが返らないまま残っても、永久に塞がないための歯止め。
 一覧の取得は普通 8 秒前後、`zellij-send-slash-max-rounds' を使い切っても
 1 分程度。回答と選択画面（`slash-picker'）はミニバッファで考える時間を含むので
-長く取る。")
+長く取る。終了前の作業ログ待ち（`quit'）は自分で `zellij-send-quit-log-timeout'
+を見て終わる。")
 
 (defconst zellij-send--op-busy-messages
   '((slash-collect . "スラッシュコマンド一覧を取得中です。数秒後にもう一度どうぞ")
     (slash-arg     . "スラッシュコマンドの引数を確認中です。数秒後にもう一度どうぞ")
     (slash-picker  . "スラッシュコマンドの選択画面を開いています。先にミニバッファで選ぶか中止してください")
-    (askq          . "回答の途中です"))
+    (askq          . "回答の途中です")
+    (quit          . "閉じる前の作業ログを書かせています（止めるなら M-x zellij-send-abort）"))
   "別の操作が走っているときに断る文面。走っている方の種類で選ぶ。")
 
 (defun zellij-send--op-current (&optional buf)
@@ -1266,6 +1336,11 @@ CALLBACK には成功 t / 失敗 nil を渡す。"
 (defun zellij-send--keys-send (bytes)
   "BYTES をペインへ送る。キー透過モード用の薄いラッパ。"
   (zellij-send--assert-session)
+  ;; Enter で何か確定したとみなす。一度も送っていないうちの選択肢の画面
+  ;; （ディレクトリの信頼確認など）だけは除く。2 回目以降は、過去の発言
+  ;; `❯ 1. …' が画面に残っていて選択肢と見分けられないので除かない
+  (when (equal bytes '(13))
+    (zellij-send--log-note-sent (eq zellij-send--log-state 'unused)))
   (zellij-send--send-keys
    zellij-send--session bytes
    (lambda (exit)
