@@ -2631,6 +2631,19 @@ C-u で捨てたものは戻らない。"
                         (zellij-send-session-screen (current-buffer)))
                        (cdr case)))))))
 
+(ert-deftest zellij-send-test-dashboard-noise-notices ()
+  "Claude Code の通知の行は「状況」列に拾わず、その上の行を出す。"
+  (dolist (notice '("new task? /clear to save 120.3k tokens"
+                    "You've used 85% of your weekly limit · resets Dec 18 at 9pm"
+                    "✓ Update installed · Restart to apply"))
+    (should (equal (zellij-send-dashboard--tail-line
+                    (concat "⏺ テストを直しました\n────\n❯ \n────\n"
+                            (make-string 60 ?\s) notice))
+                   "⏺ テストを直しました")))
+  ;; 似た言葉があるだけの本文は残す
+  (should (equal (zellij-send-dashboard--tail-line "⏺ /clear の説明を足しました")
+                 "⏺ /clear の説明を足しました")))
+
 (ert-deftest zellij-send-test-dashboard-line-start ()
   "直前の改行の次の位置を返す。改行が無ければ 0。"
   (should (= (zellij-send-dashboard--line-start "abc" 3) 0))

@@ -81,10 +81,16 @@
     "\\`›[[:space:]]*Ask Codex to do anything[[:space:]]*\\'"
     "shortcuts"
     "bypass permissions"
-    "^[[:space:]]*⏵⏵")
+    "^[[:space:]]*⏵⏵"
+    "new task\\? /clear"
+    "You've used [0-9]+% of"
+    "Update installed")
   "「状況」列を拾うときに読み飛ばす行の正規表現。
 入力ボックスやフッタ行を除外し、スピナー行
 （例: `✳ Frobnicating… (12s · esc to interrupt)'）を拾うため。
+末尾の 3 つは Claude Code が入力欄の下に出す通知（/clear の勧め・使用率・
+更新の案内）。どのセッションにも同じ文が出て、何をしているかの手がかりに
+ならない。
 
 記号は claude の `❯'、codex の `›'、agy の `>' を外す。ただし
 **空のプロンプト行を外すだけでは足りない**——codex の入力欄には
