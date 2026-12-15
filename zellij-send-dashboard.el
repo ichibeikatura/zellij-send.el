@@ -25,7 +25,8 @@
 ;;   St    選択待ち / 完了 / 作業中 / 待機
 ;;   経過  その状態になってからの時間
 ;;   無変化 画面内容が最後に変わってからの時間（詰まり検出用）
-;;   状況   画面末尾の意味のある行（スピナー行など）
+;;   状況   作業中・選択待ちは画面末尾の意味のある行（スピナー行など）、
+;;          完了・待機は会話の題名（分からなければ画面末尾の行）
 
 ;;; Code:
 
@@ -69,8 +70,8 @@
   :type 'integer
   :group 'zellij-send-dashboard)
 
-(defcustom zellij-send-dashboard-tail-width 40
-  "「状況」列に表示する画面末尾行の最大幅（桁）。"
+(defcustom zellij-send-dashboard-tail-width 60
+  "「状況」列に表示する画面末尾行・会話の題名の最大幅（桁）。"
   :type 'integer
   :group 'zellij-send-dashboard)
 
@@ -311,6 +312,17 @@ SCREEN は黒板の中身ではなく受け取った画面（`zellij-send-sessio
     (truncate-string-to-width (or line "")
                               zellij-send-dashboard-tail-width nil nil "…")))
 
+(defun zellij-send-dashboard--summary (buf status screen)
+  "BUF の「状況」列の文字列を返す。STATUS は状態、SCREEN は受け取った画面。
+手が止まっているセッション（完了・待機）は、画面の末尾より会話の題名の方が
+何のセッションかを思い出せるので、題名（`zellij-send-session-title'）を出す。
+題名が分からないとき・作業中・選択待ちは画面の末尾の行を出す。"
+  (if-let* ((title (and (memq status '(done idle))
+                        (zellij-send-session-title buf))))
+      (truncate-string-to-width title zellij-send-dashboard-tail-width
+                                nil nil "…")
+    (zellij-send-dashboard--tail-line screen)))
+
 (defun zellij-send-dashboard--status-cell (status)
   "STATUS のラベル文字列（face 付き）を返す。"
   (let ((spec (alist-get status zellij-send-dashboard--status-alist)))
@@ -343,8 +355,8 @@ SCREEN は黒板の中身ではなく受け取った画面（`zellij-send-sessio
                             (zellij-send-dashboard--fmt-elapsed
                              (- now (plist-get st :changed-at)))
                             ;; 状態の判定に読んだ画面を使い回す（取り直さない）
-                            (zellij-send-dashboard--tail-line
-                             (plist-get info :screen))))
+                            (zellij-send-dashboard--summary
+                             buf status (plist-get info :screen))))
               entries)))
     (zellij-send-dashboard--gc-state sessions)
     ;; 状態は算出済み（1 行あたり 1 回だけ判定する）。ソートは

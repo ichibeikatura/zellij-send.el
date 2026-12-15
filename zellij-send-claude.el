@@ -84,11 +84,14 @@ user でも発言ではない）と、スラッシュコマンドの注意書き
       (ignore-errors (insert-file-contents file nil beg end))
       (buffer-string))))
 
-(defun zellij-send--transcript-title (file)
-  "FILE の会話の題名を返す。ai-title → 最初の発言 → `(題名なし)' の順。"
+(defun zellij-send--transcript-find-title (file)
+  "FILE の会話の題名を返す。ai-title → 最初の発言の順。どちらも無ければ nil。"
   (or (zellij-send--transcript-ai-title (zellij-send--transcript-peek file t))
-      (zellij-send--transcript-first-user (zellij-send--transcript-peek file nil))
-      "(題名なし)"))
+      (zellij-send--transcript-first-user (zellij-send--transcript-peek file nil))))
+
+(defun zellij-send--transcript-title (file)
+  "FILE の会話の題名を返す。見つからなければ `(題名なし)'。"
+  (or (zellij-send--transcript-find-title file) "(題名なし)"))
 
 (defun zellij-send--transcript-candidates (files)
   "FILES を新しい順に並べ、(候補行 . パス) の alist にする。

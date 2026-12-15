@@ -45,6 +45,11 @@ description: >-
 - **完了だけはダッシュボードが決める**: 作業中だったセッションが作業中でなくなった瞬間に
   立て、そのバッファがウィンドウに表示された時点で解除（`zellij-send-dashboard--update-state`）。
   ウィンドウの可視性で決まる表示側の概念なので、本体の状態には入れない
+- **「状況」列は状態で中身が変わる**（`zellij-send-dashboard--summary`）。作業中・選択待ちは
+  画面の末尾の行（`zellij-send-dashboard-noise-regexps` に当たる入力欄・フッタ・通知は
+  飛ばす）、完了・待機は会話の題名（本体の `zellij-send-session-title`）。題名の出どころは
+  選んだ transcript か状態フックが知らせたものだけで、無ければ末尾の行に落ちる。
+  読み直すのは transcript の更新時刻が変わったときだけ（キャッシュは本体が持つ）
 - **zellij を追加で呼ばない**: 表示は本体が subscribe で受けた結果（受け取った画面と
   最終変化時刻。`zellij-send-session-state` の `:changed-at`）を読むだけ
   （セッションの検出——未接続のセッションへの接続と消えた黒板の片付け——は

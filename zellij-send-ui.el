@@ -1242,6 +1242,28 @@ SCREEN は `zellij-send--last-screen' を読んであればその値（読み直
             :cleared zellij-send--user-cleared
             :screen (zellij-send--session-normal-screen screen)))))
 
+(defvar-local zellij-send--title-cache nil
+  "最後に読んだ会話の題名。(FILE MTIME TITLE) の形（`zellij-send-session-title'）。")
+
+(defun zellij-send-session-title (buf)
+  "黒板 BUF の会話の題名を返す。transcript が分からなければ nil。
+使うのは、ユーザーが選んだ transcript か、状態フックが知らせたものだけ
+（`zellij-send--transcript-file' と同じ優先順）。更新日時から所属を推測せず、
+ミニバッファでも聞かない。題名がまだ付いていない会話も nil。
+
+ダッシュボードが再描画のたびに全行で呼ぶので、ファイルの更新時刻が
+変わったときだけ読み直す（読むのは両端の `zellij-send-transcript-peek-bytes'
+だけだが、それでも 1 本 256 KB ある）。"
+  (with-current-buffer buf
+    (when-let* ((file (or zellij-send--transcript-path
+                          zellij-send--hook-transcript-path))
+                (mtime (file-attribute-modification-time (file-attributes file))))
+      (unless (and (equal (nth 0 zellij-send--title-cache) file)
+                   (equal (nth 1 zellij-send--title-cache) mtime))
+        (setq zellij-send--title-cache
+              (list file mtime (zellij-send--transcript-find-title file))))
+      (nth 2 zellij-send--title-cache))))
+
 (defun zellij-send-to-session (buf text &optional callback)
   "黒板 BUF のペインに TEXT を送り、Enter を押す（`zellij-send--send'）。
 完了したら CALLBACK に成功なら t、失敗なら nil を渡して呼ぶ（省略可）。"

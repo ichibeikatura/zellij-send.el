@@ -275,7 +275,7 @@ While on, the arrow keys, `RET`, `SPC`, `TAB`, `ESC`, `DEL` and ordinary charact
 | 状態     | Waiting for choice / Done / Working / Idle                          |
 | 経過     | Time since entering the current state                               |
 | 無変化   | Time since the screen last changed (spots stuck sessions)           |
-| 状況     | Last meaningful line of the screen (e.g. the spinner)               |
+| 状況     | Working / waiting: last meaningful line of the screen (e.g. the spinner). Done / idle: the conversation title |
 
 | Key     | Action                                     |
 |---------|--------------------------------------------|
@@ -296,6 +296,8 @@ While on, the arrow keys, `RET`, `SPC`, `TAB`, `ESC`, `DEL` and ordinary charact
 
 A session counts as **working** when a spinner line is present **or** the screen changed within the last `zellij-send-active-window` seconds (default 6); with the [state hook](#3-state-hook-optional-makes-the-dashboards-state-reliable) installed, what Claude Code reports takes precedence. When that stops it becomes **done**, which clears once you look at that buffer. Working out the state never calls `zellij`.
 
+The title in the 状況 column comes from the transcript reported by the [state hook](#3-state-hook-optional-makes-the-dashboards-state-reliable) or the one you picked with `M-x zellij-send-select-transcript`. Sessions with neither show the last line of the screen.
+
 `Q` asks for confirmation, sends `/exit`, waits for the agent to exit and deletes the zellij session; it force-deletes if the agent has not exited within `zellij-send-quit-timeout` seconds (default 10).
 
 ### Remote Control
@@ -312,7 +314,7 @@ The dashboard does not connect sessions to [Remote Control](https://claude.ai/co
 | `zellij-send-dashboard-display-action`  | `display-buffer` action (default: below, fit height)        |
 | `zellij-send-dashboard-fit-window`      | Re-fit the height on every refresh (default `t`)            |
 | `zellij-send-dashboard-max-height`      | Height cap in lines (default 16)                            |
-| `zellij-send-dashboard-tail-width`      | Width of the 状況 column (default 40)                       |
+| `zellij-send-dashboard-tail-width`      | Width of the 状況 column (default 60)                       |
 | `zellij-send-dashboard-refresh-interval`| Redraw interval in seconds (default 3)                      |
 | `zellij-send-scan-interval`             | Seconds between session scans (default 15; 0 disables)      |
 | `zellij-send-prune-gone`                | Drop blackboards of sessions that ended (default `t`)       |

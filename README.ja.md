@@ -276,7 +276,7 @@ Claude Code が枠付きの質問（`❯ 1.` の選択肢・上部のタブ・�
 | 状態     | 選択待ち / 完了 / 作業中 / 待機                                       |
 | 経過     | その状態になってからの時間                                            |
 | 無変化   | 画面が最後に変わってからの時間（詰まったセッションを見つけられる）    |
-| 状況     | 画面末尾の意味のある行（スピナー行など）                              |
+| 状況     | 作業中・選択待ち: 画面末尾の意味のある行（スピナー行など）。完了・待機: 会話の題名 |
 
 | キー        | 動作                              |
 |-------------|-----------------------------------|
@@ -297,6 +297,8 @@ Claude Code が枠付きの質問（`❯ 1.` の選択肢・上部のタブ・�
 
 「作業中」は、スピナー行がある**か**、画面が `zellij-send-active-window` 秒以内（既定 6 秒）に変化した場合です。[状態フック](#3-状態フック任意ダッシュボードの判定を確かにする)を入れていれば、Claude Code が知らせる状態を優先します。終わると「完了」になり、そのバッファを表示すると解除されます。状態の判定で zellij を追加で呼ぶことはありません。
 
+「状況」列の題名は、[状態フック](#3-状態フック任意ダッシュボードの判定を確かにする)が知らせた transcript か、自分で選んだ transcript（`M-x zellij-send-select-transcript`）から取ります。どちらも無いセッションでは、画面末尾の行を出します。
+
 `Q` は確認のうえ `/exit` を送り、エージェントの終了を待ってから zellij セッションを削除します。`zellij-send-quit-timeout`（既定 10 秒）以内に終了しなければ強制削除します。
 
 ### Remote Control
@@ -313,7 +315,7 @@ Claude Code が枠付きの質問（`❯ 1.` の選択肢・上部のタブ・�
 | `zellij-send-dashboard-display-action`  | `display-buffer` のアクション（既定: 下部・高さ自動） |
 | `zellij-send-dashboard-fit-window`      | 再描画のたびに高さを合わせる（既定 `t`）              |
 | `zellij-send-dashboard-max-height`      | 高さの上限行数（既定 16）                             |
-| `zellij-send-dashboard-tail-width`      | 「状況」列の幅（既定 40）                             |
+| `zellij-send-dashboard-tail-width`      | 「状況」列の幅（既定 60）                             |
 | `zellij-send-dashboard-refresh-interval`| 再描画間隔・秒（既定 3）                              |
 | `zellij-send-scan-interval`             | セッション検出の間隔・秒（既定 15。0 で自動検出なし） |
 | `zellij-send-prune-gone`                | 消えたセッションの黒板を消す（既定 `t`）              |

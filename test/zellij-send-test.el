@@ -2644,6 +2644,64 @@ C-u で捨てたものは戻らない。"
   (should (equal (zellij-send-dashboard--tail-line "⏺ /clear の説明を足しました")
                  "⏺ /clear の説明を足しました")))
 
+(ert-deftest zellij-send-test-session-title ()
+  "題名は選んだ transcript・フックの transcript からだけ取り、更新時だけ読み直す。"
+  (let* ((dir (make-temp-file "zjs-st" t))
+         (hooked (expand-file-name "hooked.jsonl" dir))
+         (chosen (expand-file-name "chosen.jsonl" dir))
+         (reads 0)
+         (peek (symbol-function 'zellij-send--transcript-peek)))
+    (unwind-protect
+        (with-temp-buffer
+          (write-region "{\"type\":\"ai-title\",\"aiTitle\":\"フックの題名\"}\n"
+                        nil hooked nil 'silent)
+          (write-region "" nil chosen nil 'silent)
+          (setq-local zellij-send--session "proj00")
+          (setq default-directory (file-name-as-directory dir))
+          (cl-letf (((symbol-function 'completing-read)
+                     (lambda (&rest _) (error "聞いてはいけない")))
+                    ((symbol-function 'zellij-send--transcript-peek)
+                     (lambda (&rest args) (cl-incf reads) (apply peek args))))
+            (let ((buf (current-buffer)))
+              ;; 同じディレクトリに履歴があっても推測しない
+              (should-not (zellij-send-session-title buf))
+              (should (= reads 0))
+              (setq-local zellij-send--hook-transcript-path hooked)
+              (should (equal (zellij-send-session-title buf) "フックの題名"))
+              (should (= reads 1))
+              ;; 更新されていなければ読み直さない
+              (should (equal (zellij-send-session-title buf) "フックの題名"))
+              (should (= reads 1))
+              (write-region "{\"type\":\"ai-title\",\"aiTitle\":\"次の題名\"}\n"
+                            nil hooked nil 'silent)
+              (set-file-times hooked (time-add nil 10))
+              (should (equal (zellij-send-session-title buf) "次の題名"))
+              (should (= reads 2))
+              ;; 選んだものが優先。題名の無い会話は nil で、それも覚えておく
+              (setq-local zellij-send--transcript-path chosen)
+              (should-not (zellij-send-session-title buf))
+              (setq reads 0)
+              (should-not (zellij-send-session-title buf))
+              (should (= reads 0))
+              ;; 消えたファイルでもエラーにしない
+              (delete-file chosen)
+              (should-not (zellij-send-session-title buf)))))
+      (delete-directory dir t))))
+
+(ert-deftest zellij-send-test-dashboard-summary ()
+  "完了・待機の行だけ題名を出す。題名が無ければ画面の末尾の行。"
+  (let ((zellij-send-dashboard-tail-width 10) (title "とても長い会話の題名"))
+    (cl-letf (((symbol-function 'zellij-send-session-title) (lambda (_buf) title)))
+      (dolist (status '(done idle))
+        (should (equal (zellij-send-dashboard--summary nil status "末尾の行")
+                       "とても長…")))
+      (dolist (status '(working prompt))
+        (should (equal (zellij-send-dashboard--summary nil status "末尾の行")
+                       "末尾の行")))
+      (setq title nil)
+      (should (equal (zellij-send-dashboard--summary nil 'idle "末尾の行")
+                     "末尾の行")))))
+
 (ert-deftest zellij-send-test-dashboard-line-start ()
   "直前の改行の次の位置を返す。改行が無ければ 0。"
   (should (= (zellij-send-dashboard--line-start "abc" 3) 0))
