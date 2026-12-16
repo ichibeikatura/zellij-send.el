@@ -187,6 +187,114 @@ cwd と pane-id は zellij から取得するので、ディレクトリは尋�
         (run-at-time 0 nil #'zellij-send--select-session sessions))
        (`(:failed ,reason) (message "%s" reason))))))
 
+;;; エージェントの切り替え
+
+;; 並びは黒板を作った順に固定する。`buffer-list' の順（最近使った順）だと、
+;; 切り替えるたびに並びが変わって 2 つの間を往復してしまう。新しく繋いだ
+;; 黒板は必ず末尾に付くので、一巡の続きとしてそのまま次へ進める。
+
+(defvar zellij-send--agent-lap nil
+  "`zellij-send-next-agent' が今の一巡で表示した黒板のリスト（先頭が最後）。
+先頭がカレントの黒板でなければ、一巡はそこから数え直す。")
+
+(defun zellij-send--agent-ring ()
+  "生きている黒板を、作った順に並べて返す。"
+  (seq-sort-by (lambda (buf)
+                 (or (buffer-local-value 'zellij-send--created-at buf) 0))
+               #'< (zellij-send-sessions)))
+
+(defun zellij-send--agent-neighbor (ring here step)
+  "RING の中で HERE から STEP だけ進んだ要素を返す。端では反対側へ回る。"
+  (nth (mod (+ (seq-position ring here #'eq) step) (length ring)) ring))
+
+(defun zellij-send--agent-show (buf)
+  "黒板 BUF を選択中のウィンドウに表示し、一巡の記録に足す。"
+  ;; 前にこのウィンドウで見ていた位置には戻さない。隠れている間の受信で
+  ;; 黒板は書き直されていて、その位置は先頭に潰れている。バッファの point は
+  ;; 受信が保っている（末尾を追う。`zellij-send--update-buffer-1'）
+  (let ((switch-to-buffer-preserve-window-point nil))
+    (switch-to-buffer buf))
+  ;; 末尾にいるなら最下段を窓の下端に合わせる。待機中の黒板には次の受信が
+  ;; 来ないので、ここで合わせないと下半分が空いたままになる
+  (when (= (point) (point-max))
+    (recenter -1))
+  (push buf zellij-send--agent-lap)
+  (let ((ring (zellij-send--agent-ring)))
+    (message "[%d/%d] %s" (1+ (seq-position ring buf #'eq)) (length ring)
+             (zellij-send-session-name buf))))
+
+;;;###autoload
+(defun zellij-send-next-agent ()
+  "次のエージェントの黒板に切り替える。
+まず Emacs にある黒板を作った順に回る。一巡したら、黒板の無い起動中の
+zellij セッションに 1 つ接続して表示する（呼ぶたびに次の 1 つ）。
+それも無くなったら先頭に戻る。黒板の外で呼ぶと、最後に使った黒板を表示する。"
+  (interactive)
+  (zellij-send-start-session-watch)
+  (let* ((ring (zellij-send--agent-ring))
+         (here (car (memq (current-buffer) ring))))
+    (unless (and here (eq here (car zellij-send--agent-lap)))
+      (setq zellij-send--agent-lap (and here (list here))))
+    (cond
+     ((and ring (null here))
+      (zellij-send--agent-show (car (zellij-send-sessions))))
+     ((seq-difference ring zellij-send--agent-lap #'eq)
+      (zellij-send--agent-show (zellij-send--agent-neighbor ring here 1)))
+     (t
+      (let ((win (selected-window))
+            (origin (current-buffer)))
+        (message "未接続のセッションを確認中...")
+        (zellij-send-list-sessions
+         (lambda (result)
+           ;; sentinel の中でバッファを切り替えない（`zellij-send' と同じ約束）
+           (run-at-time 0 nil #'zellij-send--agent-lap-end
+                        result win origin))))))))
+
+(defun zellij-send--agent-lap-end (result win origin)
+  "一巡した後の続き。未接続のセッションに繋ぐか、次の黒板へ回る。
+RESULT は `zellij-send-list-sessions' の結果。問い合わせの間に WIN から
+離れたか、WIN が ORIGIN 以外を映していたら何もしない（連打で 2 回
+問い合わせたときに 2 つ進んだり、別の作業中に画面を奪ったりしないため）。"
+  (when (and (eq win (selected-window))
+             (eq origin (window-buffer win)))
+    (let ((new (and (eq (car result) :ok)
+                    (car (seq-difference (cadr result)
+                                         (zellij-send--connected-sessions)))))
+          (ring (zellij-send--agent-ring)))
+      (cond
+       (new
+        (zellij-send--connect-existing-session new)
+        (push (window-buffer win) zellij-send--agent-lap)
+        (message "セッションに接続中: %s" new))
+       ((cdr ring)
+        (setq zellij-send--agent-lap nil)
+        (zellij-send--agent-show (zellij-send--agent-neighbor ring origin 1)))
+       ((eq (car result) :ok)
+        (message (if ring "ほかに起動中のセッションはありません"
+                   "起動中のセッションがありません。M-x zellij-send で作れます"))))
+      (when (eq (car result) :failed)
+        (message "%s" (cadr result))))))
+
+;;;###autoload
+(defun zellij-send-previous-agent ()
+  "前のエージェントの黒板に切り替える。
+Emacs にある黒板の間だけを、`zellij-send-next-agent' と逆の順に回る。
+未接続のセッションには接続しない。黒板の外で呼ぶと、最後に使った黒板を
+表示する。`zellij-send-next-agent' の一巡は、戻った先から数え直す。"
+  (interactive)
+  (let* ((ring (or (zellij-send--agent-ring)
+                   (user-error "黒板がありません。M-x zellij-send で開いてください")))
+         (here (car (memq (current-buffer) ring))))
+    (setq zellij-send--agent-lap nil)
+    (zellij-send--agent-show
+     (if here
+         (zellij-send--agent-neighbor ring here -1)
+       (car (zellij-send-sessions))))))
+
+;; コマンドがこの層にあるので、割り当てもここで足す（-ui から上の層を参照しない）
+(define-key zellij-send-mode-map (kbd "C-c C-n") #'zellij-send-next-agent)
+(define-key zellij-send-mode-map (kbd "C-c C-p") #'zellij-send-previous-agent)
+
 (provide 'zellij-send)
 
 ;;; zellij-send.el ends here

@@ -119,6 +119,7 @@ Inside `*ai-session-name*`:
 | `C-c C-t` | Toggle key passthrough mode (keys go to the pane) |
 | `C-c C-s` | Pick and send a slash command (`C-u` re-reads the list) |
 | `M-p` / `M-n` | Recall a previously sent message    |
+| `C-c C-n` / `C-c C-p` | Switch to the next / previous agent |
 
 ### Menu (`C-c C-a`)
 
@@ -163,6 +164,12 @@ To keep a log of the session itself, use `C-u s`: it goes to `zellij-send-progre
 ### Adding agents (`+`)
 
 Starts another agent in the **same directory, with the same command** as the current buffer, under the lowest free counter (`myproj00` → `myproj01`). `C-c C-a C-u +` (press `C-u` after opening the menu) lets you pick a different command. One zellij session per agent, so sending, live updates and quitting work per buffer, and the dashboard lists each on its own row.
+
+### Switching agents (`C-c C-n` / `C-c C-p`)
+
+`C-c C-n` steps through the open blackboards in the order they were created. After a full lap it connects to a running zellij session that has no blackboard yet and shows it (one more per press), and once none are left it wraps around to the first. `C-c C-p` goes the other way, through open blackboards only. Hold Ctrl and type `c` `n` `c` `n` to keep going.
+
+Called outside a blackboard, both show the one you used last. To switch from anywhere with a single key, bind it globally, e.g. `(global-set-key (kbd "<f8>") #'zellij-send-next-agent)`.
 
 ### Multiple CLIs (Claude Code / Codex / …)
 

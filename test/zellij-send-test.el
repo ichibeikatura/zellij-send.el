@@ -2046,6 +2046,56 @@ ASCII と日本語は拾わない（全部測ると初回に 0.64 秒固まっ�
           (should-not (zellij-send-session-buffer "zjs-none00")))
       (kill-buffer buf))))
 
+(ert-deftest zellij-send-test-switch-agent ()
+  "黒板を作った順に一巡してから未接続のセッションに 1 つずつ繋ぎ、尽きたら先頭へ戻る。"
+  (let ((zellij-send--agent-lap nil)
+        (listed '(:ok ("zjs-a00" "zjs-b00" "zjs-c00" "zjs-d00" "zjs-e00")))
+        (clock 100.0)
+        bufs)
+    (cl-labels
+        ((board (name)
+           (let ((buf (generate-new-buffer (format " *%s*" name))))
+             (with-current-buffer buf
+               (zellij-send-mode)
+               (setq zellij-send--session name
+                     zellij-send--created-at (setq clock (1+ clock))))
+             (push buf bufs)
+             buf))
+         (here () (zellij-send-session-name (window-buffer)))
+         (next () (with-current-buffer (window-buffer) (zellij-send-next-agent)) (here))
+         (prev () (with-current-buffer (window-buffer) (zellij-send-previous-agent)) (here)))
+      (save-window-excursion
+        (unwind-protect
+            (cl-letf (((symbol-function 'message) #'ignore)
+                      ((symbol-function 'zellij-send-start-session-watch) #'ignore)
+                      ((symbol-function 'run-at-time)
+                       (lambda (_ _ fn &rest args) (apply fn args)))
+                      ((symbol-function 'zellij-send-list-sessions)
+                       (lambda (cb) (funcall cb listed)))
+                      ((symbol-function 'zellij-send--connect-existing-session)
+                       (lambda (name) (switch-to-buffer (board name)))))
+              (mapc #'board '("zjs-a00" "zjs-b00" "zjs-c00"))
+              ;; 途中から始めても、残りを全部見てから未接続へ進む
+              (switch-to-buffer (zellij-send-session-buffer "zjs-b00"))
+              (should (equal (list (next) (next) (next) (next) (next) (next))
+                             '("zjs-c00" "zjs-a00" "zjs-d00" "zjs-e00"
+                               "zjs-a00" "zjs-b00")))
+              ;; 前へは黒板の間だけを回る。一巡は戻った先から数え直す
+              (should (equal (list (prev) (prev) (next)) '("zjs-a00" "zjs-e00" "zjs-a00")))
+              ;; 問い合わせの間に別のバッファへ移っていたら何もしない
+              (let ((a (zellij-send-session-buffer "zjs-a00")))
+                (switch-to-buffer (zellij-send-session-buffer "zjs-b00"))
+                (zellij-send--agent-lap-end listed (selected-window) a)
+                (should (equal (here) "zjs-b00")))
+              ;; 一覧が取れなくても、黒板の間は回れる
+              (setq listed '(:failed "タイムアウト")
+                    zellij-send--agent-lap (cons (window-buffer) bufs))
+              (should (equal (next) "zjs-c00"))
+              ;; 黒板の外からは最後に使った黒板へ
+              (switch-to-buffer (get-buffer-create "*scratch*"))
+              (should (equal (next) "zjs-c00")))
+          (mapc #'kill-buffer bufs))))))
+
 (ert-deftest zellij-send-test-taken-session-names ()
   "使用済みの名前は zellij の一覧と、黒板が握っている名前を合わせたもの。"
   (let ((buf (generate-new-buffer " *zjs-taken*")))
